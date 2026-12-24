@@ -550,7 +550,7 @@ footer {
   width: 7px;
   height: 7px;
 }
-.ocean img {
+.ocean .otter {
   position: absolute;
   width: 49%;
   max-width: 152px;
@@ -1150,7 +1150,7 @@ footer .secondary {
   .metric-text {
     font-size: 15px;
   }
-  .ocean img {
+  .ocean .otter {
     bottom: -12%;
     right: 5%;
   }
@@ -1205,7 +1205,7 @@ footer .secondary {
   .badge {
     font-size: 11.5px;
   }
-  .ocean img {
+  .ocean .otter {
     bottom: -8%;
     right: 0;
   }
@@ -1380,7 +1380,7 @@ footer .secondary {
   .ocean {
     padding-block: 10px;
   }
-  .ocean img {
+  .ocean .otter {
     width: 50%;
     max-width: 107px;
     bottom: -13%;
@@ -1581,7 +1581,7 @@ footer .secondary {
     width: 31px;
     height: 31px;
   }
-  .ocean img {
+  .ocean .otter {
     right: -2%;
     bottom: -5%;
   }
@@ -1635,5 +1635,59 @@ footer .secondary {
   }
   .item .interval .lucide-lock-keyhole {
     color: var(--muted);
+  }
+}
+
+.ocean .otter.scooter {
+  width: 44%;
+  max-width: 118px;
+  bottom: 7%;
+  right: 5%;
+  transform: none;
+}
+.ocean .otter.sad,
+.ocean .otter.checking {
+  transform: none;
+}
+.toast.progress {
+  background: var(--surface);
+  color: var(--text);
+  cursor: auto;
+  pointer-events: none;
+}
+.toast,
+.notice.companion {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+}
+.notice .otter,
+.toast .otter {
+  width: 50px;
+}
+.toast .otter svg:last-child {
+  width: 100%;
+  height: 100%;
+}
+.notice.companion .otter {
+  width: 57px;
+}
+@media (max-width: 850px) {
+  .ocean .otter.scooter {
+    max-width: 84px;
+  }
+}
+@media (max-width: 720px) {
+  .ocean .otter.scooter {
+    max-width: 83px;
+    right: 4%;
+  }
+  .toast {
+    font-size: 12px;
+    padding: 9px 12px;
+  }
+  .toast .otter {
+    width: 44px;
   }
 }

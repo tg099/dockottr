@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Otter } from './otter.tsx'
 import {
   ArrowUpCircle,
   Clock3,
@@ -100,7 +101,7 @@ export function Overview() {
             onClick={() => run('check', {}).catch(fail)}
           >
             <RefreshCw className={busy ? 'spin' : ''} />
-            {busy ? 'Prüfe …' : 'Jetzt prüfen'}
+            {data.installing ? 'Update läuft' : busy ? 'Prüfe …' : 'Jetzt prüfen'}
           </button>
         )}
       </header>
@@ -127,7 +128,17 @@ export function Overview() {
               {total ? (
                 <>
                   <span className="bubbles" />
-                  <img src="/otter.webp" alt="" />
+                  <Otter
+                    mood={
+                      data.installing
+                        ? 'scooter'
+                        : busy
+                          ? 'checking'
+                          : filter === 'error' && items.length
+                            ? 'sad'
+                            : 'idle'
+                    }
+                  />
                 </>
               ) : (
                 <span className={'metric-icon ' + color}>
@@ -355,7 +366,16 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
           {states[c.state] || c.state}
         </span>
       </div>
-      {c.detail && <p className="notice">{c.detail}</p>}
+      {c.detail && (
+        <p
+          className={
+            c.status === 'error' || c.status === 'available' ? 'notice red companion' : 'notice'
+          }
+        >
+          {(c.status === 'error' || c.status === 'available') && <Otter mood="sad" />}
+          {c.detail}
+        </p>
+      )}
       {c.blocked && <p className="notice">{c.blocked}</p>}
       <dl>
         {!update && (
@@ -402,16 +422,13 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
         )}
       </dl>
       {update ? (
-        <Form
-          label="Jetzt aktualisieren"
-          submit={() =>
-            run('update', { id: c.id, digest: c.digest }, 'Update gestartet. Fortschritt im Verlauf.')
-          }
-        >
+        <Form label="Jetzt aktualisieren" submit={() => run('update', { id: c.id, digest: c.digest })}>
           <p className="notice">
-            {running
-              ? 'Der Container wird kurz gestoppt und mit dem neuen Image gestartet.'
-              : 'Der Container bleibt nach dem Austausch gestoppt.'}{' '}
+            {c.self
+              ? 'Während des Selbstupdates ist DockOttr kurz nicht erreichbar. Deine Sitzung bleibt erhalten.'
+              : running
+                ? 'Der Container wird kurz gestoppt und mit dem neuen Image gestartet.'
+                : 'Der Container bleibt nach dem Austausch gestoppt.'}{' '}
             Stelle vorher sicher, dass deine Daten gesichert sind. Datenmigrationen lassen sich nicht
             automatisch zurücksetzen.
           </p>

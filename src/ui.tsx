@@ -7,7 +7,8 @@ import {
   type ReactNode,
   type FormEvent,
 } from 'react'
-import { Sun, Moon, Monitor, X, Eye, EyeOff, Send, AlertCircle } from 'lucide-react'
+import { Otter } from './otter.tsx'
+import { Sun, Moon, Monitor, X, Eye, EyeOff, Send } from 'lucide-react'
 import {
   siDiscord,
   siTelegram,
@@ -302,8 +303,8 @@ export function Form({
     <form onSubmit={save}>
       {children}
       {error && (
-        <div className="notice red" role="alert">
-          <AlertCircle />
+        <div className="notice red companion" role="alert">
+          <Otter mood="sad" />
           {error}
         </div>
       )}

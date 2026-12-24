@@ -78,7 +78,9 @@ export async function selfUpdate(
       throw new Problem('Updatehelfer vorzeitig beendet.')
     }
   }
-  if (!result()?.success) throw new Problem(result()?.detail || 'Selbstupdate fehlgeschlagen.')
+  const outcome = result()
+  set('selfResult', null)
+  if (!outcome?.success) throw new Problem(outcome?.detail || 'Selbstupdate fehlgeschlagen.')
 }
 async function alive(api: Engine, id: string) {
   try {

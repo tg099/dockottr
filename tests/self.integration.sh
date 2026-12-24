@@ -53,4 +53,8 @@ test "$before" != "$(docker inspect -f '{{.Id}}' "$name")"
 test "$(docker inspect -f '{{.State.Health.Status}}' "$name")" = healthy
 test "$(docker inspect -f '{{index .Config.Labels "io.dockottr.test"}}' "$name")" = new
 jq -e '.events | any(.message | contains("DockOttr erfolgreich aktualisiert"))' "$temp/state"
-test -z "$(docker ps -aq --filter label=io.dockottr.helper=true)"
+for i in {1..10}; do
+  if [[ -z "$(docker ps -aq --filter label=io.dockottr.helper=true)" ]]; then exit 0; fi
+  sleep 1
+done
+exit 1

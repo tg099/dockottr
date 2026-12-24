@@ -16,6 +16,7 @@ export function message(e: unknown) {
 
 export class Monitor {
   busy = ''
+  installing = false
   offline = true
   containers: Container[] = []
   history = get<Record<string, RecordEntry>>('checks', {})
@@ -122,6 +123,7 @@ export class Monitor {
     return notice
   }
   async install(c: Container, automatic: boolean) {
+    this.installing = true
     this.busy = 'Aktualisiere ' + c.name
     const permitted = () => {
       const current = settings()
@@ -151,6 +153,7 @@ export class Monitor {
   }
   async run(mode: 'scheduled' | 'manual' | 'update', id?: string, digest?: string) {
     if (this.busy) throw new Problem('Eine Aktion läuft bereits.', 409)
+    this.installing = mode === 'update'
     this.busy = 'Lese Container'
     try {
       try {
@@ -223,11 +226,14 @@ export class Monitor {
       }
     } finally {
       this.busy = ''
+      this.installing = false
     }
   }
   async start() {
+    this.installing = true
     this.busy = 'Prüfe Selbstupdate'
     await awaitHandoff(this.api)
+    this.installing = false
     this.history = get<Record<string, RecordEntry>>('checks', {})
     this.busy = ''
     const pending = journal()

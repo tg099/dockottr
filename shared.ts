@@ -89,6 +89,7 @@ export type Snapshot = {
   settings: Settings
   events: EventItem[]
   busy: string
+  installing: boolean
   offline: boolean
   channels: PublicChannel[]
   users: User[]

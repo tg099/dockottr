@@ -58,6 +58,7 @@ app.get('/api/state', (_, res) => {
     settings: settings(),
     containers: monitor.effective(),
     busy: monitor.busy,
+    installing: monitor.installing,
     offline: monitor.offline,
     events: events(),
     users: canEdit ? users() : [],

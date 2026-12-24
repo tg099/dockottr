@@ -7,13 +7,11 @@ import {
   History,
   ListFilter,
   LogOut,
-  AlertCircle,
   Menu,
   X,
   Server,
   KeyRound,
   ChevronDown,
-  CheckCircle2,
 } from 'lucide-react'
 import type { Session, Snapshot, User } from '../shared.ts'
 import {
@@ -32,6 +30,7 @@ import {
 import { Details, Overview } from './overview.tsx'
 import { RuleEditor, Rules } from './rules.tsx'
 import { HistoryView, Notifications, UserView, UserEditor, ChannelEditor } from './admin.tsx'
+import { Otter } from './otter.tsx'
 import './styles.css'
 
 function Login({ setup, ready }: { setup: boolean; ready: () => Promise<void> }) {
@@ -112,6 +111,9 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
   const [error, setError] = useState('')
   const nav = useRef<HTMLDialogElement>(null)
   const counter = useRef(0)
+  const currentImage = useRef('')
+  const lastEvent = useRef<number | null>(null)
+  const [tileVisible, showTile] = useState(false)
   const admin = user.role === 'admin'
   const visible = pages.filter((p) => admin || !p[4])
   const current = visible.find((p) => p[0] === page) || visible[0]
@@ -122,6 +124,21 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
     try {
       const latest = await api<Snapshot>('state')
       if (index === counter.current) {
+        const self = latest.containers.find((c) => c.self)
+        if (self && currentImage.current && currentImage.current !== self.imageId && !latest.busy) {
+          // Load the bundled UI of the replacement after its health check.
+          window.location.reload()
+          return
+        }
+        if (self && !currentImage.current) currentImage.current = self.imageId
+        if (lastEvent.current !== null) {
+          const fresh = latest.events.filter((event) => event.id > lastEvent.current!)
+          const outcome = fresh.find(
+            (e) => e.level === 'error' || (e.level === 'success' && e.message.includes('aktualisiert')),
+          )
+          if (outcome) tell({ message: outcome.message, error: outcome.level === 'error' })
+        }
+        lastEvent.current = latest.events[0]?.id || 0
         setData(latest)
         setError('')
       }
@@ -167,6 +184,18 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
     if (success) tell({ message: success })
     await refresh()
   }
+  useEffect(() => {
+    const tile = document.querySelector('.ocean')
+    if (!tile) {
+      showTile(false)
+      return
+    }
+    const observer = new IntersectionObserver(([entry]) => showTile(entry.intersectionRatio > 0.55), {
+      threshold: [0, 0.55, 1],
+    })
+    observer.observe(tile)
+    return () => observer.disconnect()
+  }, [current, !!data])
   if (!data)
     return (
       <main className="login">
@@ -271,24 +300,32 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
       </dialog>
       <main className="workspace">
         <div>
-          {(error || data.offline) && (
-            <div className="notice red">
-              <AlertCircle />
+          {(error || data.offline) && !data.installing && (
+            <div className="notice red companion">
+              <Otter mood="sad" />
               {error || 'Docker ist nicht erreichbar. Die Anzeige kann veraltet sein.'}
             </div>
           )}
-          {data.busy && current[0] !== 'overview' && <div className="notice">{data.busy}</div>}
+          {data.busy && !data.installing && current[0] !== 'overview' && (
+            <div className="notice">{data.busy}</div>
+          )}
           <View />
         </div>
       </main>
       {editor && <EditorView editor={editor} />}
-      {toast && (
+      {data.installing && !tileVisible && (
+        <div className="toast progress" role="status">
+          <Otter mood="scooter" />
+          {error ? 'Verbindung wird wiederhergestellt …' : data.busy}
+        </div>
+      )}
+      {toast && (!data.installing || tileVisible) && (
         <button
           role="status"
           className={'toast ' + (toast.error ? 'red' : 'green')}
           onClick={() => tell(undefined)}
         >
-          {toast.error ? <AlertCircle /> : <CheckCircle2 />}
+          <Otter mood={toast.error ? 'sad' : 'done'} />
           {toast.message}
           <X />
         </button>
