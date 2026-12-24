@@ -1,0 +1,339 @@
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  LayoutDashboard,
+  Bell,
+  Users,
+  History,
+  ListFilter,
+  LogOut,
+  AlertCircle,
+  Menu,
+  X,
+  Server,
+  KeyRound,
+  ChevronDown,
+  CheckCircle2,
+} from 'lucide-react'
+import type { Session, Snapshot, User } from '../shared.ts'
+import {
+  api,
+  RequestError,
+  errorText,
+  AppContext,
+  Form,
+  Logo,
+  Modal,
+  Theme,
+  Password,
+  type Editor,
+  useApp,
+} from './ui.tsx'
+import { Details, Overview } from './overview.tsx'
+import { RuleEditor, Rules } from './rules.tsx'
+import { HistoryView, Notifications, UserView, UserEditor, ChannelEditor } from './admin.tsx'
+import './styles.css'
+
+function Login({ setup, ready }: { setup: boolean; ready: () => Promise<void> }) {
+  return (
+    <main className="login">
+      <article className="panel">
+        <img className="mascot" src="/otter.webp" alt="DockOttr" />
+        <h1>{setup ? 'Willkommen bei DockOttr' : 'Schön, dich zu sehen!'}</h1>
+        <p>{setup ? 'Richte dein erstes Administratorkonto ein.' : 'Melde dich bei DockOttr an.'}</p>
+        <Form
+          submit={async (form) => {
+            await api(setup ? 'setup' : 'login', form)
+            await ready()
+          }}
+          cancel={false}
+          label={setup ? 'Konto einrichten' : 'Anmelden'}
+        >
+          <label>
+            Benutzername
+            <input name="name" minLength={2} maxLength={40} autoComplete="username" required />
+          </label>
+          <Password current={!setup} />
+        </Form>
+      </article>
+      <Theme />
+    </main>
+  )
+}
+function EditorView({ editor }: { editor: Editor }) {
+  const { run } = useApp()
+  switch (editor.kind) {
+    case 'details':
+    case 'update':
+      return <Details c={editor.c} update={editor.kind === 'update'} />
+    case 'rule':
+      return <RuleEditor rule={editor.rule} />
+    case 'channel':
+      return <ChannelEditor service={editor.channel!.service} />
+    case 'user':
+      return <UserEditor user={editor.user} />
+    case 'password':
+      return (
+        <Modal title="Passwort ändern">
+          <Form
+            submit={(fields) =>
+              run('password', fields, 'Passwort geändert. Andere Sitzungen wurden abgemeldet.')
+            }
+          >
+            <Password current name="current" label="Aktuelles Passwort" />
+            <Password label="Neues Passwort" />
+          </Form>
+        </Modal>
+      )
+    case 'confirm':
+      return (
+        <Modal title={editor.title}>
+          <Form danger label="Entfernen" submit={editor.submit}>
+            <p>{editor.description}</p>
+          </Form>
+        </Modal>
+      )
+  }
+}
+const pages = [
+  ['overview', 'Übersicht', LayoutDashboard, Overview, false],
+  ['rules', 'Prüfregeln', ListFilter, Rules, true],
+  ['history', 'Verlauf', History, HistoryView, false],
+  ['notifications', 'Benachrichtigungen', Bell, Notifications, true],
+  ['users', 'Benutzer', Users, UserView, true],
+] as const
+function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) {
+  const [data, setData] = useState<Snapshot>()
+  const [page, go] = useState(location.hash.slice(1))
+  const [drawer, menu] = useState(false)
+  const [profile, toggle] = useState(false)
+  const [editor, open] = useState<Editor | null>(null)
+  const [toast, tell] = useState<{ message: string; error?: boolean }>()
+  const [error, setError] = useState('')
+  const nav = useRef<HTMLDialogElement>(null)
+  const counter = useRef(0)
+  const admin = user.role === 'admin'
+  const visible = pages.filter((p) => admin || !p[4])
+  const current = visible.find((p) => p[0] === page) || visible[0]
+  const View = current[3]
+  const fail = (e: unknown) => tell({ message: errorText(e), error: true })
+  const refresh = useCallback(async () => {
+    const index = ++counter.current
+    try {
+      const latest = await api<Snapshot>('state')
+      if (index === counter.current) {
+        setData(latest)
+        setError('')
+      }
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 401) await reset()
+      else setError(errorText(e))
+    }
+  }, [reset])
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+  useEffect(() => {
+    const timer = setInterval(refresh, data?.busy ? 1500 : 15000)
+    const update = () => {
+      go(location.hash.slice(1))
+      menu(false)
+      toggle(false)
+      open(null)
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', update)
+    window.addEventListener('focus', refresh)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('hashchange', update)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [refresh, !!data?.busy])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => tell(undefined), 5500)
+    return () => clearTimeout(t)
+  }, [toast])
+  useEffect(() => {
+    if (drawer) nav.current?.showModal()
+    else nav.current?.close()
+  }, [drawer])
+  useEffect(() => {
+    document.title = current[1] + ' · DockOttr'
+  }, [current])
+  async function run(path: string, body: unknown, success?: string) {
+    await api(path, body)
+    if (success) tell({ message: success })
+    await refresh()
+  }
+  if (!data)
+    return (
+      <main className="login">
+        <Logo />
+        {error && (
+          <>
+            <p>{error}</p>
+            <button className="secondary" onClick={refresh}>
+              Erneut versuchen
+            </button>
+          </>
+        )}
+      </main>
+    )
+  const available = data.containers.filter((c) => c.status === 'available').length
+  const side = (
+    <div className="side">
+      <div className="top">
+        <Logo />
+        <button className="icon mobile" onClick={() => menu(false)} aria-label="Menü schließen">
+          <X />
+        </button>
+      </div>
+      <nav>
+        {visible.map(([id, label, Icon]) => (
+          <div key={id}>
+            {(id === 'overview' || id === 'notifications') && (
+              <p>{id === 'overview' ? 'Docker' : 'Verwaltung'}</p>
+            )}
+            <a
+              href={'#' + id}
+              aria-current={current[0] === id ? 'page' : undefined}
+              onClick={() => {
+                toggle(false)
+                menu(false)
+              }}
+            >
+              <Icon />
+              {label}
+              {id === 'overview' && available > 0 && <b>{available}</b>}
+            </a>
+          </div>
+        ))}
+      </nav>
+      <div className="bottom">
+        <div className="connection">
+          <Server />
+          <span>Docker Engine</span>
+          <i className={'dot ' + (data.offline || error ? 'off' : '')} />
+          <small>{data.offline || error ? 'Offline' : 'Online'}</small>
+        </div>
+        <Theme />
+        <div className="profile">
+          {profile && (
+            <div className="account panel">
+              <button
+                onClick={() => {
+                  menu(false)
+                  toggle(false)
+                  open({ kind: 'password' })
+                }}
+              >
+                <KeyRound />
+                Passwort ändern
+              </button>
+              <button onClick={() => api('logout', {}).then(reset).catch(fail)}>
+                <LogOut />
+                Abmelden
+              </button>
+            </div>
+          )}
+          <button onClick={() => toggle(!profile)} aria-expanded={profile}>
+            <span className="avatar">{user.name[0].toUpperCase()}</span>
+            <span className="grow">
+              <strong>{user.name}</strong>
+              <small>{admin ? 'Administrator' : 'Lesezugriff'}</small>
+            </span>
+            <ChevronDown />
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+  return (
+    <AppContext.Provider value={{ user, data, admin, open, run, fail }}>
+      <aside>{side}</aside>
+      <div className="mobile top">
+        <Logo />
+        <button className="icon" onClick={() => menu(true)} aria-label="Menü öffnen">
+          <Menu />
+        </button>
+      </div>
+      <dialog
+        className="drawer"
+        ref={nav}
+        onCancel={() => menu(false)}
+        onClick={(e) => {
+          if (e.target === nav.current) menu(false)
+        }}
+      >
+        {drawer && side}
+      </dialog>
+      <main className="workspace">
+        <div>
+          {(error || data.offline) && (
+            <div className="notice red">
+              <AlertCircle />
+              {error || 'Docker ist nicht erreichbar. Die Anzeige kann veraltet sein.'}
+            </div>
+          )}
+          {data.busy && current[0] !== 'overview' && <div className="notice">{data.busy}</div>}
+          <View />
+        </div>
+      </main>
+      {editor && <EditorView editor={editor} />}
+      {toast && (
+        <button
+          role="status"
+          className={'toast ' + (toast.error ? 'red' : 'green')}
+          onClick={() => tell(undefined)}
+        >
+          {toast.error ? <AlertCircle /> : <CheckCircle2 />}
+          {toast.message}
+          <X />
+        </button>
+      )}
+    </AppContext.Provider>
+  )
+}
+function App() {
+  const [session, set] = useState<Session>()
+  const [failed, fail] = useState(false)
+  const load = useCallback(async () => {
+    try {
+      set(await api<Session>('session'))
+      fail(false)
+    } catch {
+      fail(true)
+    }
+  }, [])
+  useEffect(() => {
+    void load()
+  }, [load])
+  if (failed)
+    return (
+      <main className="login">
+        <Logo />
+        <button className="secondary" onClick={load}>
+          Verbindung erneut versuchen
+        </button>
+      </main>
+    )
+  if (!session) return null
+  if (session.restricted)
+    return (
+      <main className="login">
+        <Logo />
+        <p>Öffne DockOttr für die erste Einrichtung in deinem Heimnetz.</p>
+        <button className="secondary" onClick={load}>
+          Erneut versuchen
+        </button>
+      </main>
+    )
+  return session.user ? (
+    <Dashboard user={session.user} reset={load} />
+  ) : (
+    <Login setup={session.setup} ready={load} />
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)

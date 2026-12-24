@@ -1,0 +1,88 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { createServer } from 'node:net'
+import type { Snapshot } from '../shared.ts'
+
+test('first-admin race, sessions, viewer isolation, settings and channel secrets', async (t) => {
+  const dir = mkdtempSync(tmpdir() + '/dockottr-web-')
+  const server = createServer().listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const { port } = server.address() as { port: number }
+  server.close()
+  const proc = spawn(process.execPath, ['server/main.ts'], {
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: '127.0.0.1',
+      DOCKER_SOCKET: dir + '/missing.sock',
+      DATA_DIR: dir,
+      SETUP_CIDR: '',
+    },
+  })
+  t.after(async () => {
+    if (proc.exitCode === null) {
+      proc.kill()
+      await once(proc, 'exit')
+    }
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await Promise.race([
+    once(proc.stdout, 'data'),
+    once(proc, 'exit').then(() => {
+      throw Error('server exited')
+    }),
+  ])
+  const request = (path: string, data?: unknown, cookie = '') =>
+    fetch('http://127.0.0.1:' + port + '/api/' + path, {
+      method: data ? 'POST' : 'GET',
+      headers: { cookie, 'Content-Type': 'application/json', 'X-DockOttr': '1' },
+      body: JSON.stringify(data),
+    })
+  const cookie = (r: Response) => r.headers.get('set-cookie')!.split(';')[0]
+  assert.equal((await request('state')).status, 401)
+  const creds = { name: 'root', password: 'a long test password' }
+  const responses = await Promise.all([request('setup', creds), request('setup', creds)])
+  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 403])
+  const admin = cookie(responses.find((r) => r.ok)!)
+  assert.equal((await request('setup', creds)).status, 403)
+  const post = (path: string, data: unknown) => request(path, data, admin)
+  const state = async () => (await (await request('state', undefined, admin)).json()) as Snapshot
+  const initial = await state()
+  const old = JSON.stringify(initial.settings)
+  const updated = { previous: old, defaults: { minutes: 15, auto: false }, rules: [] }
+  assert.equal((await post('settings', updated)).status, 200)
+  assert.equal((await post('settings', updated)).status, 409)
+  assert.equal((await state()).settings.defaults.minutes, 15)
+  const viewer = { ...creds, name: 'reader', role: 'viewer' }
+  assert.equal((await post('users', viewer)).status, 200)
+  const viewerCookie = cookie(await request('login', viewer))
+  assert.equal((await request('settings', updated, viewerCookie)).status, 403)
+  assert.equal(
+    (
+      await post('channels', {
+        service: 'Gotify',
+        name: 'test',
+        url: 'https://example.org',
+        secret: 'hidden-key',
+        enabled: false,
+      })
+    ).status,
+    200,
+  )
+  assert.ok(!JSON.stringify(await state()).includes('hidden-key'))
+  assert.deepEqual(
+    ((await (await request('state', undefined, viewerCookie)).json()) as Snapshot).channels,
+    [],
+  )
+  assert.equal((await post('users/' + initial.users[0].id, { remove: true })).status, 400)
+  assert.equal(
+    (await post('password', { current: creds.password, password: 'a new test password' })).status,
+    200,
+  )
+  assert.equal((await request('state', undefined, admin)).status, 401)
+  assert.equal((await request('login', creds)).status, 401)
+})

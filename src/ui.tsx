@@ -1,0 +1,322 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  createContext,
+  useContext,
+  type ReactNode,
+  type FormEvent,
+} from 'react'
+import { Sun, Moon, Monitor, X, Eye, EyeOff, Send, AlertCircle } from 'lucide-react'
+import {
+  siDiscord,
+  siTelegram,
+  siNtfy,
+  siDocker,
+  siImmich,
+  siPortainer,
+  siJellyfin,
+  siPostgresql,
+  siRadarr,
+  siSonarr,
+  siRedis,
+  siPterodactyl,
+  siNginxproxymanager,
+  siHomeassistant,
+  siMariadb,
+  siNextcloud,
+  siQbittorrent,
+  siVaultwarden,
+  siUptimekuma,
+  siGrafana,
+  siPlex,
+  siAdguard,
+  siMysql,
+  siTraefikproxy,
+  siNginx,
+} from 'simple-icons'
+import type { Snapshot, User, Rule, Container, PublicChannel } from '../shared.ts'
+export type Editor =
+  | { kind: 'rule'; rule: Rule | 'default' }
+  | { kind: 'update' | 'details'; c: Container }
+  | { kind: 'user'; user?: User }
+  | { kind: 'channel'; channel?: PublicChannel }
+  | { kind: 'password' }
+  | { kind: 'confirm'; title: string; description: string; submit: () => Promise<void> }
+export type Context = {
+  user: User
+  data: Snapshot
+  admin: boolean
+  open: (editor: Editor | null) => void
+  run: (path: string, body: unknown, success?: string) => Promise<void>
+  fail: (e: unknown) => void
+}
+export const AppContext = createContext<Context>(null!)
+export const useApp = () => useContext(AppContext)
+export class RequestError extends Error {
+  status = 0
+}
+export async function api<T = unknown>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(
+    '/api/' + path,
+    body === undefined
+      ? {}
+      : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-DockOttr': '1' },
+          body: JSON.stringify(body),
+        },
+  )
+  const data = await response.json().catch(() => ({ error: 'Server nicht erreichbar.' }))
+  if (!response.ok || data.error) {
+    const error = new RequestError(data.error || 'Anfrage fehlgeschlagen.')
+    error.status = response.status
+    throw error
+  }
+  return data
+}
+export function errorText(e: unknown) {
+  return e instanceof RequestError ? e.message : 'Verbindung fehlgeschlagen. Bitte erneut versuchen.'
+}
+export function formatTime(t: number) {
+  if (!t) return 'Ausstehend'
+  const min = Math.floor((Date.now() - t) / 60000)
+  if (min < 1) return 'Gerade eben'
+  if (min < 60) return 'Vor ' + min + ' Min.'
+  if (min < 1440) return 'Vor ' + Math.floor(min / 60) + ' Std.'
+  return new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })
+}
+export function interval(m: number) {
+  if (m === 0) return 'Nur manuell'
+  if (m === 1440) return 'Täglich'
+  if (m % 1440 === 0) return 'Alle ' + m / 1440 + ' Tage'
+  if (m === 60) return 'Stündlich'
+  if (m % 60 === 0) return 'Alle ' + m / 60 + ' Std.'
+  return 'Alle ' + m + ' Min.'
+}
+export const ruleLabel = (r?: Rule) =>
+  r
+    ? r.kind === 'container'
+      ? 'Individuell'
+      : r.kind === 'match'
+        ? 'Enthält „' + r.name + '“'
+        : r.name
+    : 'Standard'
+export const newRule = (kind: Rule['kind'], name = ''): Rule => ({
+  id:
+    crypto.randomUUID?.() ||
+    '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
+      (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(
+        16,
+      ),
+    ),
+  kind,
+  name,
+  members: [],
+  minutes: 360,
+  auto: false,
+})
+export function Logo() {
+  return (
+    <span className="brand">
+      <img src="/otter.webp" alt="" />
+      <span>
+        Dock<span>Ottr</span>
+      </span>
+    </span>
+  )
+}
+export function Theme() {
+  const [theme, change] = useState(document.documentElement.dataset.theme)
+  return (
+    <div className="theme" role="group" aria-label="Farbschema">
+      {(
+        [
+          ['light', 'Hell', Sun],
+          ['system', 'System', Monitor],
+          ['dark', 'Dunkel', Moon],
+        ] as const
+      ).map(([v, n, Icon]) => (
+        <button
+          type="button"
+          key={v}
+          title={n}
+          aria-label={n}
+          aria-pressed={theme === v}
+          onClick={() => {
+            localStorage.setItem('theme', v)
+            document.documentElement.dataset.theme = v
+            change(v)
+          }}
+        >
+          <Icon size={16} />
+          <span>{n}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+const marks: Record<string, typeof siDocker> = {
+  discord: siDiscord,
+  telegram: siTelegram,
+  ntfy: siNtfy,
+  postgres: siPostgresql,
+  redis: siRedis,
+  immich: siImmich,
+  portainer: siPortainer,
+  jellyfin: siJellyfin,
+  radarr: siRadarr,
+  sonarr: siSonarr,
+  pterodactyl: siPterodactyl,
+  'nginx-proxy-manager': siNginxproxymanager,
+  homeassistant: siHomeassistant,
+  mariadb: siMariadb,
+  nextcloud: siNextcloud,
+  qbittorrent: siQbittorrent,
+  vaultwarden: siVaultwarden,
+  'uptime-kuma': siUptimekuma,
+  grafana: siGrafana,
+  plex: siPlex,
+  adguard: siAdguard,
+  mysql: siMysql,
+  traefik: siTraefikproxy,
+  nginx: siNginx,
+}
+export function Mark({ name }: { name: string }) {
+  const key = Object.keys(marks).find((k) => name.toLowerCase().includes(k))
+  const icon = key ? marks[key] : siDocker
+  const color = ['vaultwarden', 'ntfy', 'portainer', 'mariadb', 'pterodactyl'].includes(key || '')
+    ? 'var(--text)'
+    : '#' + icon.hex
+  return (
+    <span className="mark">
+      {name === 'Gotify' ? (
+        <Send />
+      ) : name.includes('dockottr') ? (
+        <img src="/otter.webp" alt="" />
+      ) : (
+        <svg fill={color} viewBox="0 0 24 24" aria-hidden="true">
+          <path d={icon.path} />
+        </svg>
+      )}
+    </span>
+  )
+}
+export function Modal({ title, children }: { title: string; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const { open } = useApp()
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="modal-title"
+      onCancel={() => open(null)}
+      onClick={(e) => {
+        if (e.target === ref.current) open(null)
+      }}
+    >
+      <div>
+        <header className="modal-title">
+          <h2 id="modal-title">{title}</h2>
+          <button className="icon" aria-label="Schließen" onClick={() => open(null)}>
+            <X />
+          </button>
+        </header>
+        {children}
+      </div>
+    </dialog>
+  )
+}
+export function Password({
+  label = 'Passwort',
+  name = 'password',
+  current = false,
+  optional = false,
+}: {
+  label?: string
+  name?: string
+  current?: boolean
+  optional?: boolean
+}) {
+  const [show, toggle] = useState(false)
+  return (
+    <label>
+      {label}
+      <span className="pass">
+        <input
+          name={name}
+          type={show ? 'text' : 'password'}
+          required={!optional}
+          minLength={current ? 1 : 12}
+          maxLength={256}
+          placeholder={current ? 'Passwort eingeben' : 'Mindestens 12 Zeichen'}
+          autoComplete={current ? 'current-password' : 'new-password'}
+        />
+        <button
+          type="button"
+          className="icon"
+          aria-label={show ? 'Passwort verbergen' : 'Passwort zeigen'}
+          onClick={() => toggle(!show)}
+        >
+          {show ? <EyeOff /> : <Eye />}
+        </button>
+      </span>
+    </label>
+  )
+}
+export function Form({
+  children,
+  submit,
+  label = 'Speichern',
+  cancel = true,
+  danger = false,
+}: {
+  children: ReactNode
+  submit: (form: Record<string, string>) => Promise<unknown>
+  label?: string
+  cancel?: boolean
+  danger?: boolean
+}) {
+  const { open } = useApp() || {}
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (pending) return
+    setPending(true)
+    setError('')
+    try {
+      await submit(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>)
+      open?.(null)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <form onSubmit={save}>
+      {children}
+      {error && (
+        <div className="notice red" role="alert">
+          <AlertCircle />
+          {error}
+        </div>
+      )}
+      <footer>
+        {cancel && (
+          <button type="button" className="secondary" onClick={() => open(null)}>
+            Abbrechen
+          </button>
+        )}
+        <button disabled={pending} className={danger ? 'danger' : 'primary'}>
+          {pending ? 'Einen Moment …' : label}
+        </button>
+      </footer>
+    </form>
+  )
+}

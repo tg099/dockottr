@@ -1,0 +1,171 @@
+import express, { type ErrorRequestHandler } from 'express'
+import { randomUUID } from 'node:crypto'
+import helmet from 'helmet'
+import { z } from 'zod'
+import { auth, admin } from './auth.ts'
+import { Monitor } from './monitor.ts'
+import { settings, channels, events, users, log, set, Problem } from './store.ts'
+import { notification, channelSchema, send } from './notify.ts'
+import type { Snapshot } from '../shared.ts'
+
+const policy = z.object({
+  minutes: z
+    .int()
+    .min(0)
+    .max(43200)
+    .refine((m) => m === 0 || m >= 5, 'Mindestens 5 Minuten wählen.'),
+  auto: z.boolean(),
+})
+const label = z.string().trim().min(1).max(255)
+const rules = z.object({
+  defaults: policy,
+  rules: z
+    .array(
+      policy.extend({
+        kind: z.enum(['container', 'match', 'group']),
+        name: label,
+        id: z.uuid(),
+        members: z.array(label).max(2000),
+      }),
+    )
+    .max(1000),
+})
+const monitor = new Monitor()
+const app = express()
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: { 'upgrade-insecure-requests': null, 'frame-ancestors': ["'none'"] },
+    },
+    strictTransportSecurity: false,
+  }),
+)
+app.get('/healthz', (_, res) => res.json({ ok: true }))
+app.use(
+  '/api',
+  (_, res, next) => {
+    res.set('Cache-Control', 'no-store')
+    next()
+  },
+  express.json({ limit: '512kb' }),
+  auth,
+)
+app.get('/api/state', (_, res) => {
+  const canEdit = res.locals.user.role === 'admin'
+  res.json({
+    settings: settings(),
+    containers: monitor.effective(),
+    busy: monitor.busy,
+    offline: monitor.offline,
+    events: events(),
+    users: canEdit ? users() : [],
+    channels: canEdit
+      ? channels().map(({ name, id, enabled, service, target }) => ({
+          name,
+          id,
+          enabled,
+          service,
+          target,
+        }))
+      : [],
+  } satisfies Snapshot)
+})
+app.use('/api', admin)
+app.post('/api/settings', (req, res) => {
+  const data = rules.parse(req.body)
+  const ids = new Set<string>()
+  const keys = new Set<string>()
+  for (const r of data.rules) {
+    const key = r.kind + ' ' + (r.kind === 'match' ? r.name.toLowerCase() : r.name)
+    if (ids.has(r.id) || keys.has(key)) throw new Problem('Diese Regel existiert bereits.')
+    if (r.kind === 'group' && !r.members.length)
+      throw new Problem('Bitte mindestens einen Container auswählen.')
+    if (r.auto && !r.minutes) throw new Problem('Automatische Updates brauchen ein Prüfintervall.')
+    ids.add(r.id)
+    keys.add(key)
+  }
+  if (data.defaults.auto) throw new Problem('Automatische Updates sind nur in Regeln möglich.')
+  if (req.body.previous !== JSON.stringify(settings()))
+    throw new Problem('Regeln wurden zwischenzeitlich geändert. Bitte neu öffnen.', 409)
+  set('settings', data)
+  log('info', 'Prüfregeln geändert · ' + res.locals.user.name)
+  res.json({ ok: true })
+})
+const containerId = z.string().regex(/^[a-f0-9]{64}$/)
+app.post('/api/check', (req, res) => {
+  const { id } = z.object({ id: containerId.optional() }).parse(req.body)
+  if (monitor.busy) throw new Problem('Eine Aktion läuft bereits.', 409)
+  monitor.run('manual', id).catch((e) => {
+    if (!monitor.offline) log('error', e instanceof Problem ? e.message : 'Prüfung fehlgeschlagen.')
+  })
+  res.status(202).json({ ok: true })
+})
+app.post('/api/update', (req, res) => {
+  const { id, digest } = z
+    .object({ id: containerId, digest: z.string().regex(/^sha256:[a-f0-9]{64}$/) })
+    .parse(req.body)
+  if (monitor.busy) throw new Problem('Eine Aktion läuft bereits.', 409)
+  const c = monitor.containers.find((c) => c.id === id)
+  if (c?.status !== 'available' || c.digest !== digest || c.blocked)
+    throw new Problem(c?.blocked || 'Bitte den Container neu prüfen.')
+  log('info', c.name + ' · Update angefordert von ' + res.locals.user.name)
+  monitor
+    .run('update', id, digest)
+    .catch((e) =>
+      log('error', c.name + ' · ' + (e instanceof Problem ? e.message : 'Update fehlgeschlagen.')),
+    )
+  res.status(202).json({ ok: true })
+})
+app.post('/api/channels', (req, res) => {
+  const c = { ...channelSchema.parse(req.body), id: randomUUID() }
+  notification(c, 'Test')
+  if (channels().length >= 32) throw new Problem('Maximal 32 Dienste möglich.')
+  set('channels', [...channels(), c])
+  log('info', c.name + ' · Dienst hinzugefügt')
+  res.json({ ok: true })
+})
+app.post('/api/channels/:id', async (req, res) => {
+  const id = req.params.id
+  const c = channels().find((c) => c.id === id)
+  if (!c) throw new Problem('Dienst nicht gefunden.', 404)
+  const { action } = z.object({ action: z.enum(['test', 'toggle', 'remove']) }).parse(req.body)
+  if (action === 'test') await send(c, 'DockOttr · Deine Testnachricht ist angekommen!')
+  else if (action === 'toggle')
+    set(
+      'channels',
+      channels().map((row) => (row.id === id ? { ...row, enabled: !row.enabled } : row)),
+    )
+  else
+    set(
+      'channels',
+      channels().filter((row) => row.id !== id),
+    )
+  log(
+    'info',
+    c.name +
+      ' · ' +
+      { test: 'Test gesendet', toggle: 'Status geändert', remove: 'Dienst entfernt' }[action],
+  )
+  res.json({ ok: true })
+})
+app.use('/api', (_, res) => res.status(404).json({ error: 'Nicht gefunden.' }))
+app.use(express.static('dist'))
+const handleError: ErrorRequestHandler = (err, _, res, _next) => {
+  if (err instanceof z.ZodError) {
+    const msg = err.issues[0]?.message
+    res
+      .status(400)
+      .json({ error: /^(Bitte|Mindestens|Benutzername)/.test(msg) ? msg : 'Eingaben prüfen.' })
+  } else if (err instanceof Problem) res.status(err.status).json({ error: err.message })
+  else if (err.status === 400 || err.status === 413)
+    res.status(err.status).json({ error: 'Ungültige Anfrage.' })
+  else {
+    console.error('Internal error', err.code || err.name)
+    res.status(500).json({ error: 'Interner Fehler.' })
+  }
+}
+app.use(handleError)
+app.listen(Number(process.env.PORT || 8080), process.env.HOST || '0.0.0.0', () =>
+  console.log('DockOttr bereit.'),
+)
+void monitor.start()

@@ -1,0 +1,451 @@
+import { useState } from 'react'
+import {
+  ArrowUpCircle,
+  Clock3,
+  Layers3,
+  ChevronRight,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  CheckCircle2,
+  AlertCircle,
+  Filter,
+  PauseCircle,
+  Pin,
+  ArrowUpFromLine,
+  PlayCircle,
+  Timer,
+  History,
+  X,
+} from 'lucide-react'
+import type { Container } from '../shared.ts'
+import { useApp, formatTime, interval, ruleLabel, Mark, newRule, Form, Modal } from './ui.tsx'
+
+const statuses = {
+  current: ['Aktuell', 'green', CheckCircle2],
+  available: ['Update verfügbar', 'blue', ArrowUpCircle],
+  pending: ['Ausstehend', 'neutral', Clock3],
+  error: ['Prüffehler', 'red', AlertCircle],
+  fixed: ['Fixiert', 'neutral', Pin],
+} as const
+const states: Record<string, string> = {
+  running: 'Läuft',
+  exited: 'Gestoppt',
+  created: 'Erstellt',
+  paused: 'Pausiert',
+  restarting: 'Wird neu gestartet',
+  dead: 'Inaktiv',
+  removing: 'Wird entfernt',
+}
+function Status({ c }: { c: Container }) {
+  const [label, color, Icon] = statuses[c.status]
+  return (
+    <span title={c.detail || label} className={'badge ' + color}>
+      <Icon />
+      {label}
+    </span>
+  )
+}
+const filters = [
+  ['all', 'Container', Layers3, ''],
+  ['available', 'Updates', ArrowUpCircle, 'blue'],
+  ['current', 'Aktuell', CheckCircle2, 'green'],
+  ['error', 'Prüffehler', AlertCircle, 'red'],
+] as const
+const order = { available: 0, error: 1, pending: 2, current: 3, fixed: 4 }
+export function Overview() {
+  const { data, admin, run, fail, open } = useApp()
+  const { containers: all, busy, settings } = data
+  const [filter, select] = useState<string>('all')
+  const [search, find] = useState('')
+  const [extra, setExtra] = useState('')
+  const [sort, setSort] = useState('status')
+  const [show, setShow] = useState(false)
+  const running = all.filter((c) => c.state === 'running').length
+  const latest = Math.max(0, ...all.map((c) => c.time))
+  const items = all.filter(
+    (c) =>
+      (filter === 'all' || filter === c.status) &&
+      (c.name + ' ' + c.image).toLowerCase().includes(search.trim().toLowerCase()) &&
+      (!extra ||
+        (extra === 'running'
+          ? c.state === 'running'
+          : extra === 'stopped'
+            ? c.state !== 'running'
+            : extra === 'auto'
+              ? c.auto
+              : extra === 'manual'
+                ? !c.minutes
+                : extra === 'fixed'
+                  ? c.status === 'fixed'
+                  : settings.rules.find((r) => r.id === extra)?.members.includes(c.name))),
+  )
+  if (sort === 'status') items.sort((a, b) => order[a.status] - order[b.status])
+  if (sort === 'time') items.sort((a, b) => b.time - a.time)
+  return (
+    <>
+      <header className="page-title">
+        <div>
+          <h1>Updateübersicht</h1>
+          <p>{busy || (!latest ? 'Noch keine Prüfung' : <>Letzte Prüfung · {formatTime(latest)}</>)}</p>
+        </div>
+        {admin && (
+          <button
+            className="primary"
+            disabled={!!busy || data.offline}
+            onClick={() => run('check', {}).catch(fail)}
+          >
+            <RefreshCw className={busy ? 'spin' : ''} />
+            {busy ? 'Prüfe …' : 'Jetzt prüfen'}
+          </button>
+        )}
+      </header>
+      <div className="metrics">
+        {filters.map(([id, label, Icon, color]) => {
+          const total = id === 'all'
+          return (
+            <button
+              key={id}
+              aria-pressed={filter === id}
+              className={'metric panel ' + (total ? 'ocean' : '')}
+              onClick={() => select(filter === id ? 'all' : id)}
+            >
+              <span className="metric-text">
+                <span>{label}</span>
+                <strong>{total ? all.length : all.filter((c) => c.status === id).length}</strong>
+                {total && (
+                  <small>
+                    <i className="dot" />
+                    {running} aktiv
+                  </small>
+                )}
+              </span>
+              {total ? (
+                <>
+                  <span className="bubbles" />
+                  <img src="/otter.webp" alt="" />
+                </>
+              ) : (
+                <span className={'metric-icon ' + color}>
+                  <Icon />
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+      <section className="panel inventory">
+        <div className="toolbar">
+          <h2>
+            Container <span className="count">{items.length}</span>
+          </h2>
+          <div className="tools">
+            <div className="search">
+              <Search />
+              <input
+                placeholder="Container suchen …"
+                aria-label="Container suchen"
+                value={search}
+                onChange={(e) => find(e.target.value)}
+              />
+              {search && (
+                <button className="icon" aria-label="Suche löschen" onClick={() => find('')}>
+                  <X />
+                </button>
+              )}
+            </div>
+            <button
+              className={'secondary ' + (extra || show || sort !== 'status' ? 'chosen' : '')}
+              aria-expanded={show}
+              onClick={() => setShow(!show)}
+              aria-label="Filter"
+            >
+              <Filter />
+              <span>Filter</span>
+            </button>
+          </div>
+        </div>
+        {show && (
+          <div className="filters">
+            <label>
+              Auswahl
+              <select value={extra} onChange={(e) => setExtra(e.target.value)}>
+                <option value="">Alle Container</option>
+                <option value="running">Aktiv</option>
+                <option value="stopped">Inaktiv</option>
+                <option value="auto">Auto-Update</option>
+                <option value="manual">Nur manuell</option>
+                <option value="fixed">Fixiertes Image</option>
+                {settings.rules
+                  .filter((r) => r.kind === 'group')
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      Gruppe · {r.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Sortierung
+              <select value={sort} onChange={(e) => setSort(e.target.value)}>
+                <option value="status">Update-Status</option>
+                <option value="name">Name</option>
+                <option value="time">Letzte Prüfung</option>
+              </select>
+            </label>
+            <button
+              className="textbtn"
+              onClick={() => {
+                setExtra('')
+                setSort('status')
+                select('all')
+                find('')
+              }}
+            >
+              Zurücksetzen
+            </button>
+          </div>
+        )}
+        <div className="row heading">
+          <span>Name / Image</span>
+          <span>Update-Status</span>
+          <span>Prüfintervall</span>
+          <span>Zuletzt geprüft</span>
+          <span>Aktionen</span>
+        </div>
+        {items.map((c) => {
+          const active = c.state === 'running'
+          const source = settings.rules.find((r) => r.id === c.source)
+          const detail = () => open({ kind: 'details', c })
+          const install = admin && c.status === 'available' && !c.blocked
+          return (
+            <div key={c.id} className="row item">
+              <button className="identity" onClick={detail}>
+                <span className="symbol">
+                  <Mark name={c.image} />
+                  <i className={'dot ' + (active ? '' : 'off')} title={states[c.state]} />
+                </span>
+                <span className="names">
+                  <strong title={c.name}>{c.name}</strong>
+                  <small title={c.image}>{c.image}</small>
+                </span>
+              </button>
+              <button className="status" onClick={detail}>
+                <Status c={c} />
+              </button>
+              <div className="interval">
+                <span>
+                  <Clock3 />
+                  {interval(c.minutes)}
+                </span>
+                <small>
+                  {c.auto ? 'Auto · ' : ''}
+                  {ruleLabel(source)}
+                </small>
+              </div>
+              <span className="last" title={c.time ? new Date(c.time).toLocaleString('de-DE') : ''}>
+                {formatTime(c.time)}
+              </span>
+              <div className="acts">
+                {admin && (
+                  <>
+                    {install ? (
+                      <button
+                        className="icon update"
+                        aria-label={'Aktualisieren · ' + c.name}
+                        title="Aktualisieren"
+                        disabled={!!busy}
+                        onClick={() => open({ kind: 'update', c })}
+                      >
+                        <ArrowUpFromLine />
+                      </button>
+                    ) : (
+                      <button
+                        className="icon"
+                        disabled={!!busy}
+                        aria-label={'Prüfen · ' + c.name}
+                        title="Jetzt prüfen"
+                        onClick={() => run('check', { id: c.id }).catch(fail)}
+                      >
+                        <RefreshCw />
+                      </button>
+                    )}
+                    <button
+                      className="icon"
+                      title="Individuelle Regel"
+                      aria-label={'Regel · ' + c.name}
+                      onClick={() =>
+                        open({
+                          kind: 'rule',
+                          rule:
+                            source?.kind === 'container'
+                              ? source
+                              : { ...newRule('container', c.name), minutes: c.minutes },
+                        })
+                      }
+                    >
+                      <SlidersHorizontal />
+                    </button>
+                  </>
+                )}
+                <button
+                  className="icon more"
+                  title="Details"
+                  aria-label={'Details · ' + c.name}
+                  onClick={detail}
+                >
+                  <ChevronRight />
+                </button>
+              </div>
+            </div>
+          )
+        })}
+        {!items.length && (
+          <div className="empty">
+            <Layers3 />
+            <h3>{all.length ? 'Keine Treffer' : 'Keine Container'}</h3>
+            {all.length > 0 && (
+              <button
+                className="textbtn"
+                onClick={() => {
+                  setExtra('')
+                  select('all')
+                  find('')
+                }}
+              >
+                Alle Container anzeigen
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+    </>
+  )
+}
+export function Details({ c, update }: { c: Container; update: boolean }) {
+  const { data, open, admin, run, fail } = useApp()
+  const source = data.settings.rules.find((r) => r.id === c.source)
+  const running = c.state === 'running'
+  const allowed = admin && !c.blocked && c.status === 'available'
+  const next = c.time + c.minutes * 60000
+  return (
+    <Modal title={update ? 'Update installieren' : 'Containerdetails'}>
+      <div className="summary">
+        <Mark name={c.image} />
+        <div>
+          <h3>{c.name}</h3>
+          <small>{c.image}</small>
+        </div>
+      </div>
+      <div className="inline">
+        <Status c={c} />
+        <span className="inline">
+          {running ? <PlayCircle /> : <PauseCircle />}
+          {states[c.state] || c.state}
+        </span>
+      </div>
+      {c.detail && <p className="notice">{c.detail}</p>}
+      {c.blocked && <p className="notice">{c.blocked}</p>}
+      <dl>
+        {!update && (
+          <>
+            <dt>
+              <Timer />
+              Prüfintervall
+            </dt>
+            <dd>
+              {interval(c.minutes)} · {ruleLabel(source)}
+            </dd>
+            <dt>
+              <History />
+              Letzte Prüfung
+            </dt>
+            <dd>{c.time ? new Date(c.time).toLocaleString('de-DE') : 'Ausstehend'}</dd>
+            <dt>Nächste Prüfung</dt>
+            <dd>
+              {!c.minutes
+                ? 'Manuell'
+                : !c.time || Date.now() >= next
+                  ? 'In Kürze'
+                  : new Date(next).toLocaleString('de-DE')}
+            </dd>
+            <dt>Auto-Update</dt>
+            <dd>{c.auto && !c.blocked ? 'Aktiv' : 'Aus'}</dd>
+          </>
+        )}
+        {c.local && (
+          <>
+            <dt>Lokal</dt>
+            <dd>
+              <code title={c.local}>{c.local.slice(0, 21)}…</code>
+            </dd>
+          </>
+        )}
+        {c.digest && (
+          <>
+            <dt>Registry</dt>
+            <dd>
+              <code title={c.digest}>{c.digest.slice(0, 21)}…</code>
+            </dd>
+          </>
+        )}
+      </dl>
+      {update ? (
+        <Form
+          label="Jetzt aktualisieren"
+          submit={() =>
+            run('update', { id: c.id, digest: c.digest }, 'Update gestartet. Fortschritt im Verlauf.')
+          }
+        >
+          <p className="notice">
+            {running
+              ? 'Der Container wird kurz gestoppt und mit dem neuen Image gestartet.'
+              : 'Der Container bleibt nach dem Austausch gestoppt.'}{' '}
+            Stelle vorher sicher, dass deine Daten gesichert sind. Datenmigrationen lassen sich nicht
+            automatisch zurücksetzen.
+          </p>
+        </Form>
+      ) : (
+        <footer>
+          {admin && (
+            <button
+              className="secondary"
+              onClick={() =>
+                open({
+                  kind: 'rule',
+                  rule:
+                    source?.kind === 'container'
+                      ? source
+                      : { ...newRule('container', c.name), minutes: c.minutes },
+                })
+              }
+            >
+              Regel ändern
+            </button>
+          )}
+          {allowed && (
+            <button
+              className="primary"
+              disabled={!!data.busy}
+              onClick={() => open({ kind: 'update', c })}
+            >
+              Aktualisieren
+            </button>
+          )}
+          {!allowed && admin && (
+            <button
+              className="primary"
+              disabled={!!data.busy}
+              onClick={() => {
+                run('check', { id: c.id }).catch(fail)
+                open(null)
+              }}
+            >
+              Prüfen
+            </button>
+          )}
+        </footer>
+      )}
+    </Modal>
+  )
+}
