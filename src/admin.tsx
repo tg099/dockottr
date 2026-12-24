@@ -1,6 +1,18 @@
 import { useState } from 'react'
-import { Plus, Trash2, Pencil, Send, Power, ShieldCheck, UserRound } from 'lucide-react'
 import {
+  Plus,
+  Trash2,
+  Pencil,
+  Send,
+  Power,
+  ShieldCheck,
+  UserRound,
+  PackageOpen,
+  CheckCircle2,
+  AlertCircle,
+} from 'lucide-react'
+import {
+  eventLabels,
   notificationEvents,
   services,
   type NotificationEvent,
@@ -112,14 +124,6 @@ export function Notifications() {
     </>
   )
 }
-const eventLabels: Record<NotificationEvent, string> = {
-  available: 'Neues Update gefunden',
-  checkFailed: 'Prüfung fehlgeschlagen',
-  autoUpdated: 'Automatisches Update erfolgreich',
-  autoFailed: 'Automatisches Update fehlgeschlagen',
-  manualUpdated: 'Manuelles Update erfolgreich',
-  manualFailed: 'Manuelles Update fehlgeschlagen',
-}
 export function ChannelEditor({ channel }: { channel: PublicChannel | PublicChannel['service'] }) {
   const { run } = useApp()
   const isNew = typeof channel === 'string'
@@ -146,10 +150,19 @@ export function ChannelEditor({ channel }: { channel: PublicChannel | PublicChan
       >
         {isNew && <ConnectionFields service={channel} />}
         <fieldset className="notification-events">
-          <legend>Benachrichtigen bei</legend>
+          <legend>
+            Ereignisse · {events.length} von {notificationEvents.length} ausgewählt
+          </legend>
           {notificationEvents.map((event) => (
             <label key={event} className="switch">
-              {eventLabels[event]}
+              {event === 'available' ? (
+                <PackageOpen className="blue" />
+              ) : event.endsWith('Failed') ? (
+                <AlertCircle className="red" />
+              ) : (
+                <CheckCircle2 className="green" />
+              )}
+              <span className="grow">{eventLabels[event]}</span>
               <input
                 type="checkbox"
                 checked={events.includes(event)}

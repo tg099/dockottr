@@ -63,7 +63,14 @@ export function replacement(old: Inspect, base: Config) {
   }
   return { ...config, HostConfig: host, NetworkingConfig: { EndpointsConfig: endpoints } }
 }
-export type Journal = { name: string; id: string; running: boolean; backup: string; created?: string }
+export type Journal = {
+  name: string
+  image?: string
+  id: string
+  running: boolean
+  backup: string
+  created?: string
+}
 // Older versions used a single 'update' key. Keep it readable across upgrades.
 export function journals(): Journal[] {
   return db
@@ -101,7 +108,7 @@ export async function recover(api: Engine, job: Journal) {
   if (old.Name !== '/' + job.name) await api.rename(old.Id, job.name)
   if (job.running && !old.State.Running) await api.start(old.Id)
   clearJournal(job)
-  log('info', job.name + ' · Ursprünglichen Container wiederhergestellt.')
+  log('info', job.name + ' · Ursprünglichen Container wiederhergestellt.', 'other', job)
 }
 async function verifyStart(api: Engine, id: string) {
   const until = Date.now() + 120000
@@ -156,6 +163,7 @@ export async function update(api: Engine, c: Container, stillAllowed: () => bool
     id: old.Id,
     running: old.State.Running,
     name: c.name,
+    image: c.image,
     backup: c.name + '.dockottr-backup-' + c.id.slice(0, 10),
   }
   if (journals().some((pending) => pending.name === job.name || pending.id === job.id))

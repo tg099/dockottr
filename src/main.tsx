@@ -13,7 +13,7 @@ import {
   KeyRound,
   ChevronDown,
 } from 'lucide-react'
-import { isInstalledUpdate, type Session, type Snapshot, type User } from '../shared.ts'
+import { isInstalledUpdate, type EventItem, type Session, type Snapshot, type User } from '../shared.ts'
 import {
   api,
   RequestError,
@@ -29,7 +29,7 @@ import {
 } from './ui.tsx'
 import { Details, Overview, UpdateAll } from './overview.tsx'
 import { RuleEditor, Rules } from './rules.tsx'
-import { HistoryView } from './history.tsx'
+import { EventContent, HistoryView } from './history.tsx'
 import { Notifications, UserView, UserEditor, ChannelEditor } from './admin.tsx'
 import { Otter } from './otter.tsx'
 import './styles.css'
@@ -110,7 +110,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
   const [drawer, menu] = useState(false)
   const [profile, toggle] = useState(false)
   const [editor, open] = useState<Editor | null>(null)
-  const [toast, tell] = useState<{ message: string; error?: boolean }>()
+  const [toast, tell] = useState<{ message: string; error?: boolean; event?: EventItem }>()
   const [error, setError] = useState('')
   const nav = useRef<HTMLDialogElement>(null)
   const counter = useRef(0)
@@ -137,7 +137,8 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
         if (lastEvent.current !== null) {
           const fresh = latest.events.filter((event) => event.id > lastEvent.current!)
           const outcome = fresh.find((e) => e.level === 'error' || isInstalledUpdate(e))
-          if (outcome) tell({ message: outcome.message, error: outcome.level === 'error' })
+          if (outcome)
+            tell({ message: outcome.message, error: outcome.level === 'error', event: outcome })
         }
         lastEvent.current = latest.events[0]?.id || 0
         setData(latest)
@@ -332,8 +333,14 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
           className={'toast ' + (toast.error ? 'red' : 'green')}
           onClick={() => tell(undefined)}
         >
-          <Otter mood={toast.error ? 'sad' : 'done'} />
-          {toast.message}
+          {toast.event?.containerName ? (
+            <EventContent event={toast.event} />
+          ) : (
+            <>
+              <Otter mood={toast.error ? 'sad' : 'done'} />
+              {toast.message}
+            </>
+          )}
           <X />
         </button>
       )}

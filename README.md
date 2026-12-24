@@ -79,9 +79,9 @@ Falls die Originaldatei bereits für UID 1000 lesbar ist, kann `FOLDERVIEW_FILE`
 
 ## Regeln und Updates
 
-Unter **Prüfregeln** kannst du das **Standardintervall** über den Stift bearbeiten. Wähle zum Beispiel **Täglich**, trage **16:00** ein und schalte **Automatisch aktualisieren** ein. Bestätige den Austausch und speichere. Das gilt für alle aktuellen und künftigen Container ohne passendere Regel. Für einzelne Container, Gruppen, Unraid-Ordner und Namensregeln kannst du Intervall, Uhrzeit und Automatik jeweils unabhängig einstellen. Mit **Nur prüfen** kannst du einen Container von der Automatik ausnehmen.
+Unter **Prüfregeln** kannst du das **Standardintervall** über den Stift bearbeiten. Wähle zum Beispiel **Täglich**, trage **16:00** ein, schalte **Automatisch aktualisieren** ein und speichere. Das gilt für alle aktuellen und künftigen Container ohne passendere Regel. Für einzelne Container, Gruppen, Unraid-Ordner und Namensregeln kannst du Intervall, Uhrzeit und Automatik jeweils unabhängig einstellen. Mit **Nur prüfen** kannst du einen Container von der Automatik ausnehmen.
 
-- Standardmäßig läuft alle sechs Stunden eine Prüfung. Die kürzeste wählbare Zeit beträgt fünf Minuten. **Nur manuell** setzt die geplanten Prüfungen aus. Der Scheduler prüft alle 30 Sekunden, was fällig ist.
+- Standardmäßig läuft alle sechs Stunden eine Prüfung. Kurze Intervalle von 1, 5 und 10 Minuten kannst du direkt auswählen. Unter **Benutzerdefiniert** sind 1 bis 43.200 Minuten möglich. Häufige Prüfungen können das Anfragelimit der Registry erreichen. **Nur manuell** setzt die geplanten Prüfungen aus. Der Scheduler prüft alle 30 Sekunden, was fällig ist.
 - Ohne Uhrzeit zählt das Intervall ab der letzten Prüfung. Mit Uhrzeit beginnt die erste Prüfung zur nächsten gewählten Uhrzeit. **Alle 6 Std.** ab **16:00** ergibt 16:00, 22:00, 04:00 und 10:00 Uhr. Für Intervalle über einem Tag kannst du zusätzlich das Startdatum wählen. Die Containerdetails zeigen den nächsten Termin. Eine manuelle Prüfung verschiebt feste Termine nicht.
 - DockOttr speichert die Zeitzone des Browsers mit der Uhrzeit. Beim Wechsel zur Sommerzeit entfallende Uhrzeiten werden übersprungen, beim Wechsel zur Winterzeit doppelte Uhrzeiten nur einmal ausgeführt. Laufende Aufgaben können den Start verzögern. Nach einem Neustart holt DockOttr verpasste feste Termine aus früheren Minuten nicht nach.
 - Die Reihenfolge ist **einzelner Container → eigene Gruppe → Unraid-Ordner → Namensregel → Standard**. Innerhalb einer Kategorie zählt der erste Treffer. Die Regel gilt als Ganzes. Namensregeln suchen ohne Beachtung von Groß- und Kleinschreibung. Container und Mitglieder eigener Gruppen sind an den Namen gebunden.
@@ -100,9 +100,13 @@ Wähle beim Verbinden oder später über den Stift unter **Benachrichtigungen** 
 
 Bestehende Verbindungen erhalten zunächst weiterhin alle Meldungen. Bei Sammelmeldungen berücksichtigt DockOttr die Auswahl jeder Verbindung. Ohne ausgewählte Ereignisse kannst du weiterhin über den Papierflieger eine Testnachricht senden. Gespeicherte Zugangsdaten bleiben beim Ändern der Auswahl erhalten.
 
+Die Meldungen zeigen Anlass, Containername und Image. Bei Fehlern steht der Grund direkt darunter. DockOttr fasst die Ergebnisse einer Prüfung je Verbindung zusammen und zeigt Fehler zuerst. Bei langen Listen findest du die übrigen Meldungen im Verlauf. Die Container-Icons bleiben lokal.
+
 ## Verlauf
 
 DockOttr speichert die letzten 10.000 Ereignisse. Du kannst alle gespeicherten Einträge nach Ereignisart, Zeitraum und Suchbegriff filtern. Pro Seite erscheinen bis zu 50 Treffer. **Ausgeführte Updates** umfasst erfolgreiche automatische und manuelle Installationen einschließlich Selbstupdates. Ältere Selbstupdates ohne gespeicherten Auslöser erscheinen nur im gemeinsamen Updatefilter.
+
+Bei Aktionen für einen einzelnen Container zeigt DockOttr das Icon mit einem kleinen Statussymbol an. Der Verlauf speichert den Containernamen und die Image-Bezeichnung zum Zeitpunkt der Aktion. Du kannst nach beiden suchen. Bei älteren Einträgen ordnet DockOttr das Icon zu, wenn sich der Container aus der Meldung eindeutig erkennen lässt.
 
 Über **Verlauf löschen** können Administratoren nach Bestätigung alle Einträge einschließlich ausgeblendeter Treffer entfernen. Die letzten Prüfergebnisse, Zeitpläne, Einstellungen und Daten zur Wiederherstellung bleiben erhalten.
 

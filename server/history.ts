@@ -30,7 +30,9 @@ export function history(input: unknown): HistoryPage {
     'WHERE ' +
     filters[filter] +
     ' AND time >= ?' +
-    (query ? ' AND instr(history_lower(message), ?) > 0' : '')
+    (query
+      ? " AND instr(history_lower(message || char(10) || coalesce(containerName,'') || char(10) || coalesce(image,'')), ?) > 0"
+      : '')
   const args = query ? [since, query.toLowerCase()] : [since]
   const total = Number(db.prepare('SELECT count(*) AS n FROM events').get()!.n)
   const matches = Number(db.prepare('SELECT count(*) AS n FROM events ' + where).get(...args)!.n)

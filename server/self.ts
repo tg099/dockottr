@@ -10,7 +10,12 @@ import { notify, updateNotice } from './notify.ts'
 
 type Handoff = { helper: string; token: string; c: Container; automatic: boolean }
 const active = () => get<Handoff | null>('selfHandoff', null)
-type Outcome = { success: boolean; automatic: boolean; detail: string }
+type Outcome = {
+  success: boolean
+  automatic: boolean
+  detail: string
+  container?: Pick<Container, 'name' | 'image'>
+}
 const result = () => get<Outcome | null>('selfResult', null)
 
 // Run the trusted, currently installed code. The helper has no network and
@@ -95,11 +100,11 @@ async function alive(api: Engine, id: string) {
 export async function awaitHandoff(api: Engine) {
   // The replacement can answer health checks while the helper verifies it.
   // Never run recovery on the live replacement during that window.
-  while (active()) {
-    const job = active()!
+  const job = active()
+  while (job && active()?.token === job.token) {
     if (!(await alive(api, job.helper).catch(() => true)) && active()?.token === job.token) {
       set('selfHandoff', null)
-      log('error', 'Updatehelfer unerwartet beendet. Prüfe Wiederherstellung.')
+      log('error', 'Updatehelfer unerwartet beendet. Prüfe Wiederherstellung.', 'other', job.c)
       break
     }
     await wait(1000)
@@ -107,10 +112,17 @@ export async function awaitHandoff(api: Engine) {
   const outcome = result()
   if (outcome) {
     set('selfResult', null)
-    const notice = updateNotice(outcome.automatic, outcome.success, outcome.detail)
+    // The helper delivering the first upgrade may predate structured outcomes.
+    const container = outcome.container ?? job?.c
+    const notice = updateNotice(
+      outcome.automatic,
+      outcome.success,
+      container,
+      container && outcome.success ? undefined : outcome.detail,
+    )
     const kind =
       outcome.automatic == null ? (outcome.success ? 'updated' : 'updateFailed') : notice.event
-    log(outcome.success ? 'success' : 'error', outcome.detail, kind)
+    log(outcome.success ? 'success' : 'error', outcome.detail, kind, container)
     void notify(notice)
   }
 }
@@ -134,6 +146,7 @@ async function runHelper() {
     set('selfResult', {
       success: true,
       automatic: job.automatic,
+      container: { name: c.name, image: c.image },
       detail: c.name + ' · DockOttr erfolgreich aktualisiert.',
     })
   } catch (error) {
@@ -146,7 +159,12 @@ async function runHelper() {
       checks[c.name].detail = detail
       set('checks', checks)
     }
-    set('selfResult', { success: false, automatic: job.automatic, detail })
+    set('selfResult', {
+      success: false,
+      automatic: job.automatic,
+      container: { name: c.name, image: c.image },
+      detail,
+    })
   } finally {
     set('selfHandoff', null)
   }

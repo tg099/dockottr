@@ -102,6 +102,14 @@ export const notificationEvents = [
   'manualFailed',
 ] as const
 export type NotificationEvent = (typeof notificationEvents)[number]
+export const eventLabels: Record<NotificationEvent, string> = {
+  available: 'Update verfügbar',
+  checkFailed: 'Prüfung fehlgeschlagen',
+  autoUpdated: 'Automatisch aktualisiert',
+  autoFailed: 'Automatisches Update fehlgeschlagen',
+  manualUpdated: 'Manuell aktualisiert',
+  manualFailed: 'Manuelles Update fehlgeschlagen',
+}
 export type Channel = {
   id: string
   service: (typeof services)[number]
@@ -147,6 +155,8 @@ export type EventItem = {
   level: 'error' | 'success' | 'info'
   kind: NotificationEvent | 'updated' | 'updateFailed' | 'checked' | 'other'
   message: string
+  containerName?: string | null
+  image?: string | null
 }
 export function isInstalledUpdate(e: EventItem) {
   return e.kind === 'autoUpdated' || e.kind === 'manualUpdated' || e.kind === 'updated'

@@ -20,6 +20,16 @@ const start = { date: '2026-03-28', time: '16:00', timeZone: 'Europe/Berlin' }
 const daily = { minutes: 1440, start, auto: true }
 const at = Date.parse
 
+test('short intervals run from the last check or the selected start minute', () => {
+  const first = at('2026-03-28T15:00Z')
+  for (const minutes of [1, 2, 5, 10]) {
+    const next = first + minutes * 60000
+    assert.equal(nextCheck({ minutes }, first, first + 1), next)
+    assert.equal(nextCheck({ minutes, start }, 0, first + 1), next)
+    assert.equal(nextCheck({ minutes, start }, 0, next), next)
+  }
+})
+
 test('a clock time anchors daily, weekly, sub-day and custom schedules in the selected zone', () => {
   const first = at('2026-03-28T15:00Z')
   assert.equal(nextCheck(daily, 0, first - 86400000), first)

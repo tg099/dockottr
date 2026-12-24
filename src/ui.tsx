@@ -100,6 +100,7 @@ export function formatTime(t: number) {
 }
 export function interval(m: number) {
   if (m === 0) return 'Nur manuell'
+  if (m === 1) return 'Jede Minute'
   if (m === 1440) return 'Täglich'
   if (m === 10080) return 'Wöchentlich'
   if (m % 1440 === 0) return 'Alle ' + m / 1440 + ' Tage'
@@ -232,7 +233,7 @@ function iconTone(img: HTMLImageElement) {
   if (dark > visible * 0.6) return 'dark'
   if (light > visible * 0.6) return 'light'
 }
-export function ContainerMark({ container }: { container?: Container }) {
+export function ContainerMark({ container }: { container?: Pick<Container, 'icon' | 'image'> }) {
   const [failed, setFailed] = useState('')
   const [tone, setTone] = useState<string>()
   if (!container) return null

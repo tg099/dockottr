@@ -11,6 +11,7 @@ import {
   withFolders,
   restriction,
   autoStillAllowed,
+  eventLabels,
   parallelUpdates,
   type UpdatePhase,
   type UpdateTarget,
@@ -179,18 +180,16 @@ export class Monitor {
             result.detail = 'Letztes Update fehlgeschlagen. Bitte manuell prüfen und erneut versuchen.'
           if (lastNotified !== result.digest) {
             lastNotified = result.digest
-            notice = {
-              event: 'available',
-              text: 'Update verfügbar für ' + c.name + ' (' + c.image + ')',
-            }
+            notice = { event: 'available', container: c }
           }
         }
       }
     } catch (error) {
       result.status = 'error'
       result.detail = message(error)
-      if (prev?.key !== key || prev?.detail !== result.detail)
-        notice = { event: 'checkFailed', text: c.name + ' · ' + result.detail }
+      if (prev?.key !== key || prev?.detail !== result.detail) {
+        notice = { event: 'checkFailed', container: c, detail: result.detail }
+      }
     }
     result.time = Date.now()
     this.history[c.name] = {
@@ -201,7 +200,10 @@ export class Monitor {
       scheduledAt: scheduledAt ?? prev?.scheduledAt,
     }
     Object.assign(c, result)
-    if (notice) log(result.status === 'error' ? 'error' : 'info', notice.text, notice.event)
+    if (notice?.event === 'available')
+      log('info', 'Update verfügbar für ' + c.name + ' (' + c.image + ')', notice.event, c)
+    if (notice?.event === 'checkFailed')
+      log('error', c.name + ' · ' + eventLabels.checkFailed + '. ' + result.detail, notice.event, c)
     return notice
   }
 
@@ -229,7 +231,7 @@ export class Monitor {
     if (!accepted.length)
       throw new Problem('Keine der ausgewählten Aktualisierungen ist noch verfügbar.', 409)
     for (const c of accepted) {
-      log('info', c.name + ' · Update angefordert von ' + user)
+      log('info', c.name + ' · Update angefordert von ' + user, 'other', c)
       this.jobs.set(c.name, { c, automatic: false, phase: 'queued' })
     }
     this.pump()
@@ -254,7 +256,7 @@ export class Monitor {
   private startJob(job: Job) {
     job.phase = 'checking'
     void this.processJob(job)
-      .catch((e) => log('error', job.c.name + ' · ' + message(e)))
+      .catch((e) => log('error', job.c.name + ' · ' + message(e), 'other', job.c))
       .finally(() => {
         this.jobs.delete(job.c.name)
         this.pump()
@@ -291,23 +293,18 @@ export class Monitor {
         ? await selfUpdate(this.api, c, automatic, permitted)
         : await update(this.api, c, permitted)
       completed = true
-      if (replaced) {
-        const text = c.name + ' · ' + (automatic ? 'Automatisch aktualisiert' : 'Manuell aktualisiert')
-        notice = updateNotice(automatic, true, text)
-      } else log('info', c.name + ' · Image bereits aktuell. Kein Austausch erforderlich.')
+      if (replaced) notice = updateNotice(automatic, true, c)
+      else log('info', c.name + ' · Image bereits aktuell. Kein Austausch erforderlich.', 'other', c)
     } catch (e) {
       this.history[c.name].failed = c.digest
       this.history[c.name].detail = message(e)
       set('checks', this.history)
-      const text =
-        c.name +
-        (automatic ? ' · Automatisches' : ' · Manuelles') +
-        ' Update fehlgeschlagen. ' +
-        message(e)
-      notice = updateNotice(automatic, false, text)
+      notice = updateNotice(automatic, false, c, message(e))
     }
     if (notice) {
-      log(completed ? 'success' : 'error', notice.text, notice.event)
+      const text =
+        c.name + ' · ' + eventLabels[notice.event] + (notice.detail ? '. ' + notice.detail : '')
+      log(completed ? 'success' : 'error', text, notice.event, c)
       await notify(notice)
     }
     // Other jobs can be between rename and create. Only replace our own row.
@@ -373,15 +370,19 @@ export class Monitor {
         if (!this.containers.some((c) => c.name === name)) delete this.history[name]
       set('checks', this.history)
       const errors = list.filter((c) => c.status === 'error').length
+      const updates = list.filter((c) => c.status === 'available').length
+      const single = list.length === 1 ? list[0] : undefined
       log(
         errors ? 'info' : 'success',
-        (id ? list[0].name : list.length + ' Container') +
+        (single?.name ?? list.length + ' Container') +
           ' geprüft · ' +
-          list.filter((c) => c.status === 'available').length +
-          ' Updates · ' +
+          updates +
+          (updates === 1 ? ' Update' : ' Updates') +
+          ' · ' +
           errors +
           ' Fehler',
         'checked',
+        single,
       )
       if (notices.length) await notify(notices)
       if (mode === 'scheduled') {
@@ -417,6 +418,8 @@ export class Monitor {
         log(
           'error',
           'Unterbrochenes Update prüfen · ' + pending.backup + '. Dieser Container bleibt gesperrt.',
+          'other',
+          pending,
         )
       }
     }

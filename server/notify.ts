@@ -1,6 +1,8 @@
 import { z } from 'zod'
-import { notificationEvents, services, type Channel, type NotificationEvent } from '../shared.ts'
+import { notificationEvents, services, type Channel } from '../shared.ts'
+import { formatMessage, type Notice } from './message.ts'
 import { Problem, channels, log } from './store.ts'
+export type { Notice } from './message.ts'
 
 export const eventSchema = z
   .array(z.enum(notificationEvents))
@@ -15,7 +17,9 @@ export const channelSchema = z.object({
   secret: z.string().trim().max(512).default(''),
   target: z.string().trim().max(256).default(''),
 })
-export function notification(c: Channel, text: string) {
+export function notification(c: Channel, input: Notice[] | string) {
+  const message = formatMessage(c.service, input)
+  const headline = message.icon + ' ' + message.title
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   let url = c.url
   let body: string
@@ -26,12 +30,28 @@ export function notification(c: Channel, text: string) {
       )
     )
       throw new Problem('Bitte gib eine Discord-Webhook-URL ein.')
-    body = JSON.stringify({ content: text.slice(0, 1950), allowed_mentions: { parse: [] } })
+    body = JSON.stringify({
+      embeds: [
+        {
+          title: headline,
+          description: message.body,
+          color: message.color,
+          footer: { text: 'DockOttr' },
+          timestamp: new Date().toISOString(),
+        },
+      ],
+      allowed_mentions: { parse: [] },
+    })
   } else if (c.service === 'Telegram') {
     if (!/^\d+:[\w-]+$/.test(c.secret) || !/^(-?\d+|@[\w_]+)$/.test(c.target))
       throw new Problem('Bot-Token und Chat-ID prüfen.')
     url = 'https://api.telegram.org/bot' + c.secret + '/sendMessage'
-    body = JSON.stringify({ chat_id: c.target, text: text.slice(0, 4000) })
+    body = JSON.stringify({
+      chat_id: c.target,
+      parse_mode: 'HTML',
+      text: '<b>' + headline + '</b>\n\n' + message.body + '\n\n<i>DockOttr</i>',
+      link_preview_options: { is_disabled: true },
+    })
   } else {
     if (!URL.canParse(url)) throw new Problem('Ungültige Serveradresse.')
     const u = new URL(url)
@@ -41,21 +61,26 @@ export function notification(c: Channel, text: string) {
     if (c.service === 'Gotify') {
       if (!c.secret) throw new Problem('App-Token fehlt.')
       headers['X-Gotify-Key'] = c.secret
-      body = JSON.stringify({ title: 'DockOttr', message: text, priority: 5 })
+      body = JSON.stringify({
+        title: message.icon + ' DockOttr · ' + message.title,
+        message: message.body,
+        priority: 5,
+      })
       url += '/message'
     } else {
       if (!/^[a-zA-Z0-9_-]+$/.test(c.target)) throw new Problem('Ungültiges ntfy-Thema.')
       if (c.secret) headers.Authorization = 'Bearer ' + c.secret
       headers['Content-Type'] = 'text/plain; charset=utf-8'
-      headers.Title = 'DockOttr'
-      body = text
+      headers.Title = '=?UTF-8?B?' + Buffer.from('DockOttr · ' + message.title).toString('base64') + '?='
+      headers.Tags = message.tag
+      body = message.body
       url += '/' + c.target
     }
   }
   return { url, headers, body }
 }
-export async function send(c: Channel, text: string) {
-  const { url, headers, body } = notification(c, text)
+export async function send(c: Channel, input: Notice[] | string) {
+  const { url, headers, body } = notification(c, input)
   try {
     const response = await fetch(url, {
       headers,
@@ -71,8 +96,12 @@ export async function send(c: Channel, text: string) {
     throw new Problem('Dienst nicht erreichbar. Adresse und Verbindung prüfen.')
   }
 }
-export type Notice = { event: NotificationEvent; text: string }
-export function updateNotice(automatic: boolean, success: boolean, text: string): Notice {
+export function updateNotice(
+  automatic: boolean,
+  success: boolean,
+  container?: Notice['container'],
+  detail?: string,
+): Notice {
   const event = automatic
     ? success
       ? 'autoUpdated'
@@ -80,7 +109,7 @@ export function updateNotice(automatic: boolean, success: boolean, text: string)
     : success
       ? 'manualUpdated'
       : 'manualFailed'
-  return { event, text }
+  return { event, container, detail }
 }
 export async function notify(input: Notice | Notice[]) {
   const notices = Array.isArray(input) ? input : [input]
@@ -88,13 +117,10 @@ export async function notify(input: Notice | Notice[]) {
     channels()
       .filter((c) => c.enabled)
       .map(async (c) => {
-        const text = notices
-          .filter((n) => c.events.includes(n.event))
-          .map((n) => n.text)
-          .join('\n')
-        if (!text) return
+        const selected = notices.filter((n) => c.events.includes(n.event))
+        if (!selected.length) return
         try {
-          await send(c, text)
+          await send(c, selected)
         } catch {
           log('error', c.name + ' · Benachrichtigung konnte nicht zugestellt werden.')
         }

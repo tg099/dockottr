@@ -13,11 +13,7 @@ import { notification, channelSchema, eventSchema, send } from './notify.ts'
 import type { Snapshot } from '../shared.ts'
 
 const policy = z.object({
-  minutes: z
-    .int()
-    .min(0)
-    .max(43200)
-    .refine((m) => m === 0 || m >= 5, 'Mindestens 5 Minuten wählen.'),
+  minutes: z.int().min(0).max(43200),
   auto: z.boolean(),
   start: startSchema.optional(),
 })
@@ -177,7 +173,11 @@ app.post('/api/channels/:id', async (req, res) => {
   if (!c) throw new Problem('Dienst nicht gefunden.', 404)
   const data = channelAction.parse(req.body)
   const { action } = data
-  if (action === 'test') await send(c, 'DockOttr · Deine Testnachricht ist angekommen!')
+  if (action === 'test')
+    await send(
+      c,
+      'Die Verbindung zu ' + c.service + ' funktioniert. Deine Testnachricht ist angekommen.',
+    )
   else if (action === 'remove')
     set(
       'channels',

@@ -9,8 +9,42 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
-import { historyFilters, historyLimit, type HistoryFilter, type HistoryPage } from '../shared.ts'
-import { api, errorText, useApp } from './ui.tsx'
+import {
+  eventLabels,
+  historyFilters,
+  historyLimit,
+  type EventItem,
+  type HistoryFilter,
+  type HistoryPage,
+} from '../shared.ts'
+import { api, ContainerMark, errorText, useApp } from './ui.tsx'
+
+export function EventContent({ event }: { event: EventItem }) {
+  const { data } = useApp()
+  const { containerName: name, image, level, message } = event
+  const container = name && data.containers.find((c) => c.name === name && (!image || c.image === image))
+  const Icon = level === 'error' ? AlertCircle : level === 'success' ? CheckCircle2 : Info
+  const tone = level === 'error' ? 'red' : level === 'success' ? 'green' : 'blue'
+  const status = level === 'error' ? 'Fehler' : level === 'success' ? 'Erfolg' : 'Information'
+  const action = name && event.kind === 'available' ? name + ' · ' + eventLabels.available : message
+  return (
+    <>
+      <span className="symbol" role="img" aria-label={status}>
+        {name && <ContainerMark container={container || { image: image || name }} />}
+        <span className={(name ? 'event-status ' : 'metric-icon ') + tone}>
+          <Icon />
+        </span>
+      </span>
+      <span className="grow event-text">
+        <strong>
+          {name && !action.startsWith(name + ' ') ? name + ' · ' : ''}
+          {action}
+        </strong>
+        {image && <small>{image}</small>}
+      </span>
+    </>
+  )
+}
 
 export function HistoryView() {
   const { data, admin, open, run } = useApp()
@@ -91,7 +125,7 @@ export function HistoryView() {
             <Search />
             <input
               type="search"
-              placeholder="Container oder Meldung …"
+              placeholder="Container, Image oder Meldung …"
               maxLength={200}
               aria-label="Verlauf durchsuchen"
               value={query}
@@ -171,24 +205,10 @@ export function HistoryView() {
         {!error &&
           events.map((e) => (
             <div className="listrow event" key={e.id}>
-              <span
-                className={
-                  'metric-icon ' +
-                  (e.level === 'success' ? 'green' : e.level === 'error' ? 'red' : 'blue')
-                }
-              >
-                {e.level === 'error' ? (
-                  <AlertCircle />
-                ) : e.level === 'success' ? (
-                  <CheckCircle2 />
-                ) : (
-                  <Info />
-                )}
-              </span>
-              <div className="grow">
-                <h3>{e.message}</h3>
-                <small>{new Date(e.time).toLocaleString('de-DE')}</small>
-              </div>
+              <EventContent event={e} />
+              <time dateTime={new Date(e.time).toISOString()}>
+                {new Date(e.time).toLocaleString('de-DE')}
+              </time>
             </div>
           ))}
         {!error && result && !events.length && (

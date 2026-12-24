@@ -131,9 +131,16 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
     auto: false,
     members: [],
   }
-  const payload = { ...settings, previous: JSON.stringify(settings), rules: [folder] }
+  const payload = {
+    ...settings,
+    previous: JSON.stringify(settings),
+    defaults: { minutes: 1, auto: true },
+    rules: [{ ...folder, minutes: 3 }],
+  }
   for (const invalid of [
     { minutes: 0, auto: true },
+    { minutes: -1 },
+    { minutes: 0.5 },
     { updates: 'blocked', auto: true },
   ]) {
     assert.equal(
@@ -155,6 +162,8 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   )
   assert.equal((await post('settings', payload)).status, 200)
   const saved = (await state()).settings
+  assert.deepEqual(saved.defaults, { minutes: 1, auto: true })
+  assert.equal(saved.rules[0].minutes, 3)
   assert.equal(saved.rules[0].name, 'Medien')
   assert.deepEqual(saved.rules[0].start, folder.start)
   assert.deepEqual(saved.rules[0].members, [])

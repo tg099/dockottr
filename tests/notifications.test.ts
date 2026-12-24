@@ -2,7 +2,7 @@ import { after, beforeEach, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { defaults, notificationEvents } from '../shared.ts'
+import { defaults, notificationEvents, type Channel } from '../shared.ts'
 
 const dir = mkdtempSync(tmpdir() + '/dockottr-notices-')
 process.env.DATA_DIR = dir
@@ -11,6 +11,7 @@ const { db, set, events } = await import('../server/store.ts')
 const { docker } = await import('../server/docker.ts')
 const { Monitor } = await import('../server/monitor.ts')
 const { awaitHandoff } = await import('../server/self.ts')
+const { notification } = await import('../server/notify.ts')
 beforeEach(() => {
   set('checks', {})
   set('settings', defaults)
@@ -29,13 +30,16 @@ function capture(t: TestContext) {
     ...notificationEvents.map((event) => ({ ...legacy, target: event, events: [event] })),
   ])
   const received: Record<string, string[]> = {}
+  const titles: Record<string, string> = {}
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     const target = new URL(url).pathname.slice(1)
+    const title = new Headers(init.headers).get('Title')!
+    titles[target] = Buffer.from(title.slice('=?UTF-8?B?'.length, -2), 'base64').toString()
     received[target] ??= []
     received[target].push(String(init.body))
     return new Response()
   })
-  return received
+  return { received, titles }
 }
 
 const old = 'sha256:' + '1'.repeat(64)
@@ -57,7 +61,7 @@ const image = async (id: string) => ({
 })
 
 test('mixed scans are filtered per channel before batching and repeated scans stay quiet', async (t) => {
-  const received = capture(t)
+  const { received, titles } = capture(t)
   const monitor = new Monitor({
     ...docker,
     list: async () => [
@@ -70,17 +74,24 @@ test('mixed scans are filtered per channel before batching and repeated scans st
   await monitor.run('manual')
   await monitor.run('manual')
   assert.deepEqual(Object.keys(received).sort(), ['available', 'checkFailed', 'legacy'])
-  assert.deepEqual(received.available, ['Update verfügbar für web (example/web)'])
-  assert.deepEqual(received.checkFailed, ['db · Registry liefert keinen gültigen Digest.'])
-  assert.equal(received.legacy.length, 1)
-  assert.deepEqual(
-    received.legacy[0].split('\n').sort(),
-    [...received.available, ...received.checkFailed].sort(),
-  )
+  assert.equal(titles.available, 'DockOttr · Update verfügbar')
+  assert.deepEqual(received.available, ['web · example/web'])
+  assert.equal(titles.checkFailed, 'DockOttr · Prüfung fehlgeschlagen')
+  assert.deepEqual(received.checkFailed, ['db · example/db\nRegistry liefert keinen gültigen Digest.'])
+  assert.equal(titles.legacy, 'DockOttr · 2 Meldungen')
+  assert.deepEqual(received.legacy, [
+    'Prüfung fehlgeschlagen\n' +
+      received.checkFailed[0] +
+      '\n\nUpdate verfügbar\n' +
+      received.available[0],
+  ])
+  assert.equal(events()[0].containerName, null)
+  assert.equal(events().find((e) => e.kind === 'available')?.image, 'example/web')
+  assert.equal(events().find((e) => e.kind === 'checkFailed')?.containerName, 'db')
 })
 
 test('automatic and manual installations send separate success and failure events', async (t) => {
-  const received = capture(t)
+  const { received, titles } = capture(t)
   set('settings', { ...defaults, defaults: { minutes: 15, auto: true }, runningOnly: false })
   let fails = true
   const monitor = new Monitor({
@@ -107,16 +118,25 @@ test('automatic and manual installations send separate success and failure event
     remove: async () => {},
   })
   await monitor.run('manual')
+  assert.equal(events()[0].containerName, 'web')
   for (fails of [true, false]) {
     await monitor.install(monitor.containers[0], true)
     await monitor.install(monitor.containers[0], false)
   }
-  assert.deepEqual(received.autoUpdated, ['web · Automatisch aktualisiert'])
-  assert.deepEqual(received.manualUpdated, ['web · Manuell aktualisiert'])
+  assert.equal(titles.autoUpdated, 'DockOttr · Automatisch aktualisiert')
+  assert.equal(titles.manualUpdated, 'DockOttr · Manuell aktualisiert')
+  assert.deepEqual(received.autoUpdated, ['web · example/web'])
+  assert.deepEqual(received.manualUpdated, ['web · example/web'])
   assert.equal(received.autoFailed.length, 1)
-  assert.match(received.autoFailed[0], /Automatisches Update fehlgeschlagen/)
+  assert.match(titles.autoFailed, /Automatisches Update fehlgeschlagen/)
+  assert.match(received.autoFailed[0], /web · example\/web\n.+/)
   assert.equal(received.manualFailed.length, 1)
-  assert.match(received.manualFailed[0], /Manuelles Update fehlgeschlagen/)
+  assert.match(titles.manualFailed, /Manuelles Update fehlgeschlagen/)
+  assert.ok(
+    events()
+      .slice(0, 4)
+      .every((e) => e.containerName === 'web' && e.image === container.Image),
+  )
   assert.equal(received.legacy.length, 5)
   assert.ok(!received.empty && !received.paused)
   assert.deepEqual(
@@ -133,15 +153,19 @@ test('automatic and manual installations send separate success and failure event
 })
 
 test('the self-update handoff retains the update mode across a restart', async (t) => {
-  const received = capture(t)
-  set('selfResult', { automatic: true, success: true, detail: 'done' })
+  const { received } = capture(t)
+  const self = { name: 'otter', image: 'ghcr.io/tg099/dockottr:latest' }
+  set('selfResult', { automatic: true, success: true, detail: 'done', container: self })
   await awaitHandoff(docker)
+  assert.equal(events()[0].containerName, self.name)
+  assert.equal(events()[0].image, self.image)
+  // An older helper may still return a plain result without metadata.
   set('selfResult', { automatic: false, success: false, detail: 'failed' })
   await awaitHandoff(docker)
   await awaitHandoff(docker)
   assert.deepEqual(received, {
-    legacy: ['done', 'failed'],
-    autoUpdated: ['done'],
+    legacy: ['otter · ' + self.image, 'failed'],
+    autoUpdated: ['otter · ' + self.image],
     manualFailed: ['failed'],
   })
   assert.deepEqual(
@@ -150,4 +174,66 @@ test('the self-update handoff retains the update mode across a restart', async (
       .map((e) => e.kind),
     ['manualFailed', 'autoUpdated'],
   )
+})
+
+test('services present a clear status, protect formatting and keep credentials and private icons out', () => {
+  const channel: Channel = {
+    id: 'one',
+    service: 'Discord',
+    name: 'Private',
+    events: ['autoFailed'],
+    enabled: true,
+    url: 'https://discord.com/api/webhooks/10/test',
+    target: '-11',
+    secret: '22:abc',
+  }
+  const container = { name: 'web_app', image: 'registry/app:dev', icon: '/api/icons/secret' }
+  const notices = [{ event: 'autoFailed' as const, container, detail: '<test> & **failed** @everyone' }]
+  const discord = JSON.parse(notification(channel, notices).body)
+  assert.deepEqual(discord.allowed_mentions.parse, [])
+  const [embed] = discord.embeds
+  assert.match(embed.title, /Automatisches Update fehlgeschlagen/)
+  assert.equal(embed.footer.text, 'DockOttr')
+  assert.ok(embed.color)
+  assert.ok(embed.description.includes('**web\\_app** · `registry/app:dev`'))
+  assert.ok(!embed.description.includes('**failed**'))
+  const telegram = JSON.parse(notification({ ...channel, service: 'Telegram' }, notices).body)
+  assert.equal(telegram.parse_mode, 'HTML')
+  assert.ok(telegram.text.includes('<b>web_app</b> · <code>registry/app:dev</code>'))
+  assert.ok(telegram.text.includes('&lt;test&gt; &amp;'))
+  const gotify = JSON.parse(notification({ ...channel, service: 'Gotify' }, notices).body)
+  assert.match(gotify.title, /Automatisches Update fehlgeschlagen/)
+  assert.equal(gotify.message, 'web_app · registry/app:dev\n' + notices[0].detail)
+  assert.equal(gotify.priority, 5)
+  const ntfy = notification({ ...channel, service: 'ntfy', target: 'test' }, notices)
+  assert.equal(ntfy.headers.Tags, 'warning')
+  assert.doesNotMatch(JSON.stringify([ntfy.body, telegram, gotify, discord]), /api\/icons|22:abc/)
+})
+
+test('large scans shorten whole rows without cutting markup or multibyte characters', () => {
+  const notices = Array.from({ length: 200 }, (_, i) => ({
+    event: 'checkFailed' as const,
+    container: { name: 'worker-' + i, image: 'web/app:latest' },
+    detail: 'Prüfung 🚫 <Fehler> '.repeat(50),
+  }))
+  const channel: Channel = {
+    id: 'two',
+    service: 'Telegram',
+    name: 'Test',
+    events: ['checkFailed'],
+    enabled: true,
+    url: 'https://example.invalid',
+    target: '22',
+    secret: '22:abc',
+  }
+  const { text } = JSON.parse(notification(channel, notices).body)
+  assert.match(text, /200 Prüfungen fehlgeschlagen/)
+  assert.match(text, /worker-0/)
+  assert.match(text, /weitere im Verlauf/)
+  assert.doesNotMatch(text, /�/)
+  assert.ok(text.length < 4096)
+  assert.equal(text.match(/<code>/g).length, text.match(/<\/code>/g).length)
+  const { body } = notification({ ...channel, service: 'ntfy' }, notices)
+  assert.ok(Buffer.byteLength(body) <= 4096)
+  assert.match(body, /weitere im Verlauf/)
 })

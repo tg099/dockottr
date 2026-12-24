@@ -18,16 +18,7 @@ import {
   Folder,
   Folders,
 } from 'lucide-react'
-import {
-  applies,
-  autoEnabled,
-  resolve,
-  restriction,
-  withFolders,
-  type Policy,
-  type Rule,
-  type Settings,
-} from '../shared.ts'
+import { applies, resolve, withFolders, type Policy, type Rule, type Settings } from '../shared.ts'
 import {
   useApp,
   interval,
@@ -373,7 +364,7 @@ function firstStart(time: string) {
 }
 function Schedule({ policy, onChange }: { policy: Policy; onChange: (p: Partial<Policy>) => void }) {
   const { minutes: value, start } = policy
-  const presets = [15, 30, 60, 180, 360, 720, 1440, 10080, 0]
+  const presets = [1, 5, 10, 15, 30, 60, 180, 360, 720, 1440, 10080, 0]
   const [custom, setCustom] = useState(!presets.includes(value))
   return (
     <>
@@ -404,11 +395,11 @@ function Schedule({ policy, onChange }: { policy: Policy; onChange: (p: Partial<
       </label>
       {custom && (
         <label>
-          Minuten (5 bis 43.200)
+          Minuten (1 bis 43.200)
           <input
             required
             type="number"
-            min={5}
+            min={1}
             max={43200}
             step="1"
             value={value || ''}
@@ -494,13 +485,6 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
     (f) => !settings.rules.some((row) => row.id !== r.id && row.folderId === f.id),
   )
   const folder = folders.find((f) => f.id === r.folderId)
-  const auto = active.filter(
-    (c) =>
-      !c.technicalBlock &&
-      c.status !== 'fixed' &&
-      autoEnabled(preview, c) &&
-      !restriction(preview, c.name, c.state, true),
-  )
   const title = isDefault ? 'Standardintervall' : existing ? 'Regel bearbeiten' : 'Neue Regel'
   return (
     <Modal title={title}>
@@ -670,15 +654,6 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
               checked={r.auto}
               onChange={(e) => patch({ auto: e.target.checked })}
             />
-          </label>
-        )}
-        {r.auto && (
-          <label className="notice warning">
-            <input type="checkbox" required />
-            <span>
-              Ich erlaube den automatischen Austausch passender Container (derzeit {auto.length}).
-              Dienste können kurz ausfallen. Backups der Daten sind wichtig.
-            </span>
           </label>
         )}
       </Form>
