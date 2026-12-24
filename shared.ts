@@ -43,6 +43,10 @@ export function resolve(settings: Settings, name: string) {
   }
   return { ...settings.defaults, source: '' }
 }
+export function autoEnabled(config: Settings, c: { name: string; self?: boolean }) {
+  const rule = matchingRule(config, c.name)
+  return !!rule?.auto && rule.updates !== 'blocked' && (!c.self || rule.kind === 'container')
+}
 export const services = ['Discord', 'ntfy', 'Gotify', 'Telegram'] as const
 export type Channel = {
   id: string
@@ -70,6 +74,7 @@ export type Container = Check &
     imageId: string
     state: string
     blocked: string
+    self?: boolean
     technicalBlock?: string
     local: string
   }

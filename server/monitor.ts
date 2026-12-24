@@ -1,8 +1,9 @@
-import { docker, blocked, pinned, type Engine } from './docker.ts'
+import { docker, blocked, pinned, isSelf, type Engine } from './docker.ts'
 import { log, set, get, settings, Problem } from './store.ts'
 import { notify } from './notify.ts'
 import { update, journal, recover } from './update.ts'
-import { resolve, restriction, type Container, type Check } from '../shared.ts'
+import { selfUpdate, awaitHandoff } from './self.ts'
+import { resolve, restriction, autoEnabled, type Container, type Check } from '../shared.ts'
 
 const empty: Check = { status: 'pending', time: 0, detail: '', digest: '' }
 type RecordEntry = Check & { key: string; local: string; lastNotified?: string; failed?: string }
@@ -27,6 +28,7 @@ export class Monitor {
     return this.containers.map((c) => ({
       ...c,
       ...resolve(config, c.name),
+      auto: autoEnabled(config, c),
       technicalBlock: c.blocked,
       blocked: c.blocked || restriction(config, c.name, c.state),
     }))
@@ -42,6 +44,7 @@ export class Monitor {
     }
     const config = settings()
     this.containers = all
+      .filter((c) => c.Labels?.['io.dockottr.helper'] !== 'true')
       .filter((c) => !c.Names[0].match(/\.dockottr-backup-[a-f0-9]{10}$/))
       .map((c) => {
         const name = c.Names[0].slice(1)
@@ -55,6 +58,7 @@ export class Monitor {
           imageId: c.ImageID,
           state: c.State,
           blocked: blocked(c),
+          self: isSelf(c),
           ...resolve(config, name),
           status: entry.status,
           digest: entry.digest,
@@ -121,11 +125,12 @@ export class Monitor {
     this.busy = 'Aktualisiere ' + c.name
     const permitted = () => {
       const current = settings()
-      return !restriction(current, c.name, c.state) && (!automatic || resolve(current, c.name).auto)
+      return !restriction(current, c.name, c.state) && (!automatic || autoEnabled(current, c))
     }
     if (!permitted()) throw new Problem('Update ist durch die aktuellen Regeln gesperrt.', 403)
     try {
-      await update(this.api, c, permitted)
+      if (c.self) await selfUpdate(this.api, c, automatic, permitted)
+      else await update(this.api, c, permitted)
       const text = c.name + ' · ' + (automatic ? 'Automatisch aktualisiert' : 'Manuell aktualisiert')
       log('success', text)
       await notify(text)
@@ -198,7 +203,7 @@ export class Monitor {
         await this.install(list[0], false)
       }
       if (mode === 'scheduled') {
-        for (const c of list) {
+        for (const c of list.toSorted((a, b) => Number(!!a.self) - Number(!!b.self))) {
           if (
             c.auto &&
             c.status === 'available' &&
@@ -206,7 +211,7 @@ export class Monitor {
             !restriction(settings(), c.name, c.state) &&
             this.history[c.name].failed !== c.digest &&
             !journal() &&
-            resolve(settings(), c.name).auto
+            autoEnabled(settings(), c)
           ) {
             try {
               await this.install(c, true)
@@ -221,6 +226,10 @@ export class Monitor {
     }
   }
   async start() {
+    this.busy = 'Prüfe Selbstupdate'
+    await awaitHandoff(this.api)
+    this.history = get<Record<string, RecordEntry>>('checks', {})
+    this.busy = ''
     const pending = journal()
     if (pending) {
       this.busy = 'Prüfe unterbrochenes Update'

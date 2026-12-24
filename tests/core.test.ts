@@ -2,7 +2,15 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { resolve, restriction, defaults, type Container, type Rule, type Channel } from '../shared.ts'
+import {
+  resolve,
+  autoEnabled,
+  restriction,
+  defaults,
+  type Container,
+  type Rule,
+  type Channel,
+} from '../shared.ts'
 import type { Inspect } from '../server/docker.ts'
 
 const dir = mkdtempSync(tmpdir() + '/dockottr-')
@@ -204,4 +212,10 @@ test('running-only and per-container exclusions block manual and automatic insta
       /gesperrt/,
     )
   }
+})
+
+test('self-update requires an explicit container rule for unattended installs', () => {
+  const self = { self: true, name: 'dockottr' }
+  assert.equal(autoEnabled({ ...defaults, rules: [rule('match', 'dock', true)] }, self), false)
+  assert.equal(autoEnabled({ ...defaults, rules: [rule('container', 'dockottr', true)] }, self), true)
 })

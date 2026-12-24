@@ -110,7 +110,7 @@ async function verifyStart(api: Engine, id: string) {
   } while (Date.now() < until)
   throw new Problem('Zeitüberschreitung der Startprüfung.')
 }
-export async function update(api: Engine, c: Container, stillAllowed: () => boolean) {
+export async function update(api: Engine, c: Container, stillAllowed: () => boolean, prePulled = false) {
   if (c.status !== 'available' || c.blocked || !c.digest || journal())
     throw new Problem(c.blocked || 'Update ist derzeit nicht möglich.')
   const old = await api.inspect(c.id)
@@ -122,7 +122,7 @@ export async function update(api: Engine, c: Container, stillAllowed: () => bool
   )
     throw new Problem('Container geändert. Bitte neu prüfen.')
   const config = replacement(old, (await api.image(old.Image)).Config)
-  await api.pull(c.image)
+  if (!prePulled) await api.pull(c.image)
   const fresh = await api.image(c.image)
   if (!fresh.RepoDigests?.some((d) => d.endsWith('@' + c.digest)))
     throw new Problem('Tag hat sich geändert. Bitte neu prüfen.')
@@ -161,6 +161,8 @@ export async function update(api: Engine, c: Container, stillAllowed: () => bool
     )
       throw new Problem('Image oder Mounts weichen ab.')
     if (job.running) {
+      if (c.self && (!result.Config.Healthcheck || !result.Config.Labels?.['io.dockottr.self']))
+        throw new Problem('Ersatz ist keine prüfbare DockOttr-Instanz.')
       await api.start(created.Id)
       await verifyStart(api, created.Id)
     }

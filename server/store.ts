@@ -8,6 +8,7 @@ export const dir = resolve(process.env.DATA_DIR || 'data')
 mkdirSync(dir, { recursive: true })
 export const db = new DatabaseSync(dir + '/dockottr.db')
 db.exec(`
+PRAGMA busy_timeout=5000;
 PRAGMA journal_mode=DELETE;
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE COLLATE NOCASE, role TEXT, password TEXT);

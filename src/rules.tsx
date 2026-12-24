@@ -268,7 +268,9 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
   const active = data.containers.filter((c) => resolve(updated, c.name).source === r.id)
   const auto = active.filter(
     (c) =>
-      !c.technicalBlock && (!(settings.runningOnly || r.updates === 'running') || c.state === 'running'),
+      !c.technicalBlock &&
+      (!c.self || r.kind === 'container') &&
+      (!(settings.runningOnly || r.updates === 'running') || c.state === 'running'),
   )
   const title = isDefault ? 'Standardintervall' : existing ? 'Regel bearbeiten' : 'Neue Regel'
   return (
@@ -392,7 +394,12 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
             ) : (
               <label className="switch">
                 <span>
-                  Automatisch aktualisieren<small>Nur bei geplanten Prüfungen</small>
+                  Automatisch aktualisieren
+                  <small>
+                    {r.kind === 'container'
+                      ? 'Nur bei geplanten Prüfungen'
+                      : 'Nur bei geplanten Prüfungen. DockOttr selbst braucht eine eigene Containerregel.'}
+                  </small>
                 </span>
                 <input
                   type="checkbox"

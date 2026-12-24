@@ -1,0 +1,144 @@
+import { statSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { setTimeout as wait } from 'node:timers/promises'
+import { type Container, autoEnabled, restriction } from '../shared.ts'
+import { docker, type Engine } from './docker.ts'
+import { dir, get, set, settings, log, Problem } from './store.ts'
+import { update } from './update.ts'
+import { notify } from './notify.ts'
+
+type Handoff = { helper: string; token: string; c: Container; automatic: boolean }
+const active = () => get<Handoff | null>('selfHandoff', null)
+type Outcome = { success: boolean; detail: string }
+const result = () => get<Outcome | null>('selfResult', null)
+
+// Run the trusted, currently installed code. The helper has no network and
+// receives no registry secret. Only the original app pulls the new image.
+export async function selfUpdate(
+  api: Engine,
+  c: Container,
+  automatic: boolean,
+  permitted: () => boolean,
+) {
+  const current = await api.inspect(c.id)
+  const socket = process.env.DOCKER_SOCKET || '/var/run/docker.sock'
+  const state = current.Mounts.find((m) => m.Destination === dir && m.RW)
+  const sock = current.Mounts.find((m) => m.Destination === socket)
+  if (
+    !current.Config.Labels?.['io.dockottr.self'] ||
+    !state ||
+    !sock ||
+    !['bind', 'volume'].includes(state.Type) ||
+    sock.Type !== 'bind'
+  )
+    throw new Problem('Für ein Selbstupdate sind ein eigenes Datenvolume und der Docker-Socket nötig.')
+  if (active()) throw new Problem('Selbstupdate läuft bereits.')
+  await api.pull(c.image)
+  const target = await api.image(c.image)
+  if (
+    !target.RepoDigests?.some((d) => d.endsWith('@' + c.digest)) ||
+    !target.Config.Labels?.['io.dockottr.self'] ||
+    !target.Config.Healthcheck
+  )
+    throw new Problem('Neues DockOttr-Image konnte nicht bestätigt werden.')
+  if (target.Id === c.imageId) return
+  if (!permitted()) throw new Problem('Selbstupdate durch aktuelle Regeln gestoppt.')
+  const token = randomUUID()
+  const { Id: helper } = await api.create('dockottr-helper-' + token, {
+    Image: current.Image,
+    Entrypoint: ['node'],
+    Cmd: ['server/self.ts', token],
+    Labels: { 'io.dockottr.helper': 'true' },
+    Healthcheck: { Test: ['NONE'] },
+    HostConfig: {
+      AutoRemove: true,
+      NetworkMode: 'none',
+      ReadonlyRootfs: true,
+      CapDrop: ['ALL'],
+      SecurityOpt: ['no-new-privileges:true'],
+      GroupAdd: [String(statSync(socket).gid)],
+      Binds: [(state.Name || state.Source) + ':/data:rw', sock.Source + ':/var/run/docker.sock:rw'],
+    },
+  })
+  set('selfResult', null)
+  set('selfHandoff', { helper, token, c, automatic })
+  try {
+    await api.start(helper)
+  } catch (e) {
+    set('selfHandoff', null)
+    await api.remove(helper).catch(() => {})
+    throw e
+  }
+  // Normally the process exits here. If the helper fails before stopping us,
+  // keep this scheduler locked until it has exited and surface the error.
+  while (active()?.token === token) {
+    await wait(1000)
+    if (!(await alive(api, helper)) && active()?.token === token) {
+      set('selfHandoff', null)
+      throw new Problem('Updatehelfer vorzeitig beendet.')
+    }
+  }
+  if (!result()?.success) throw new Problem(result()?.detail || 'Selbstupdate fehlgeschlagen.')
+}
+async function alive(api: Engine, id: string) {
+  try {
+    return (await api.inspect(id)).State.Running
+  } catch (e) {
+    if (e instanceof Problem && e.status === 404) return false
+    throw e
+  }
+}
+export async function awaitHandoff(api: Engine) {
+  // The replacement can answer health checks while the helper verifies it.
+  // Never run recovery on the live replacement during that window.
+  while (active()) {
+    const job = active()!
+    if (!(await alive(api, job.helper).catch(() => true)) && active()?.token === job.token) {
+      set('selfHandoff', null)
+      log('error', 'Updatehelfer unerwartet beendet. Prüfe Wiederherstellung.')
+      break
+    }
+    await wait(1000)
+  }
+  const outcome = result()
+  if (outcome) {
+    set('selfResult', null)
+    log(outcome.success ? 'success' : 'error', outcome.detail)
+    void notify(outcome.detail)
+  }
+}
+async function runHelper() {
+  const job = active()
+  if (!job || job.token !== process.argv[2]) throw new Problem('Kein Auftrag für diesen Helfer.')
+  const { c } = job
+  try {
+    await update(
+      docker,
+      c,
+      () => {
+        const config = settings()
+        return (
+          active()?.token === job.token &&
+          !restriction(config, c.name, c.state) &&
+          (!job.automatic || autoEnabled(config, c))
+        )
+      },
+      true,
+    )
+    set('selfResult', { success: true, detail: c.name + ' · DockOttr erfolgreich aktualisiert.' })
+  } catch (error) {
+    const checks = get<Record<string, { failed?: string; detail: string }>>('checks', {})
+    const detail =
+      'Selbstupdate fehlgeschlagen. ' +
+      (error instanceof Problem ? error.message : 'Bitte Verlauf prüfen.')
+    if (checks[c.name]) {
+      checks[c.name].failed = c.digest
+      checks[c.name].detail = detail
+      set('checks', checks)
+    }
+    set('selfResult', { success: false, detail })
+  } finally {
+    set('selfHandoff', null)
+  }
+}
+if (import.meta.main) await runHelper()

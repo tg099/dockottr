@@ -175,13 +175,18 @@ export const docker = {
   remove: (id: string) => request('/containers/' + esc(id), 'DELETE'),
 }
 
-export function blocked(c: Listed) {
-  if (
-    c.Id.startsWith(process.env.HOSTNAME || '---') ||
-    c.Names.includes('/' + process.env.SELF_NAME) ||
-    c.Labels?.['io.dockottr.self'] === 'true'
+export function isSelf(c: Listed) {
+  return (
+    c.Labels?.['io.dockottr.self'] === 'true' &&
+    (c.Id.startsWith(process.env.HOSTNAME || '---') ||
+      c.Names.includes('/' + (process.env.SELF_NAME || process.env.HOST_CONTAINERNAME || '---')))
   )
-    return 'DockOttr selbst bitte über Docker aktualisieren.'
+}
+export function blocked(c: Listed) {
+  if (c.Labels?.['io.dockottr.self'] === 'true' && !isSelf(c))
+    return 'Eine andere DockOttr-Instanz bitte separat aktualisieren.'
+  if (isSelf(c) && !c.Labels?.['com.docker.swarm.service.name'])
+    return c.State === 'running' ? '' : 'DockOttr muss für ein Selbstupdate laufen.'
   if (c.Labels?.['com.docker.compose.project'] || c.Labels?.['com.docker.swarm.service.name'])
     return 'Diesen Dienst über Compose oder Swarm aktualisieren.'
   if (c.HostConfig.NetworkMode.startsWith('container:'))

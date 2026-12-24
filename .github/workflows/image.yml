@@ -32,6 +32,8 @@ jobs:
           docker rm -f smoke
       - name: Test live Docker replacement and rollback
         run: node --test tests/engine.integration.ts
+      - name: Test self-update with a local registry
+        run: bash tests/self.integration.sh
       - name: Publish to GHCR
         env:
           GH_TOKEN: ${{ github.token }}
