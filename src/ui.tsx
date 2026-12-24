@@ -42,6 +42,7 @@ import {
   type User,
   type Rule,
   type Folder,
+  type Policy,
   type Settings,
   type Container,
   type PublicChannel,
@@ -51,9 +52,9 @@ export type Editor =
   | { kind: 'rule'; rule: Rule | 'default' }
   | { kind: 'update' | 'details'; c: Container }
   | { kind: 'user'; user?: User }
-  | { kind: 'channel'; channel?: PublicChannel }
+  | { kind: 'channel'; channel: PublicChannel | PublicChannel['service'] }
   | { kind: 'password' }
-  | { kind: 'confirm'; title: string; description: string; submit: () => Promise<void> }
+  | { kind: 'confirm'; title: string; label?: string; description: string; submit: () => Promise<void> }
 export type Context = {
   user: User
   data: Snapshot
@@ -100,10 +101,16 @@ export function formatTime(t: number) {
 export function interval(m: number) {
   if (m === 0) return 'Nur manuell'
   if (m === 1440) return 'Täglich'
+  if (m === 10080) return 'Wöchentlich'
   if (m % 1440 === 0) return 'Alle ' + m / 1440 + ' Tage'
   if (m === 60) return 'Stündlich'
   if (m % 60 === 0) return 'Alle ' + m / 60 + ' Std.'
   return 'Alle ' + m + ' Min.'
+}
+export function scheduleLabel({ minutes, start }: Policy) {
+  const label = interval(minutes)
+  if (!start) return label
+  return label + (minutes % 1440 === 0 ? ' um ' : ' ab ') + start.time
 }
 export const ruleLabel = (r?: Rule) =>
   r
@@ -115,7 +122,7 @@ export const ruleLabel = (r?: Rule) =>
           ? 'Ordner · ' + r.name
           : r.name
     : 'Standard'
-export const newRule = (kind: Rule['kind'], name = ''): Rule => ({
+export const newRule = (kind: Rule['kind'], name = '', schedule?: Policy): Rule => ({
   id:
     crypto.randomUUID?.() ||
     '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) =>
@@ -126,14 +133,15 @@ export const newRule = (kind: Rule['kind'], name = ''): Rule => ({
   kind,
   name,
   members: [],
-  minutes: 360,
+  minutes: schedule?.minutes ?? 360,
+  start: schedule?.start,
   auto: false,
 })
 export function folderRule(settings: Settings, folder: Folder): Rule {
   const saved = settings.rules.find((r) => r.kind === 'folder' && r.folderId === folder.id)
   return saved
     ? { ...saved, name: folder.name }
-    : { ...newRule('folder', folder.name), folderId: folder.id, minutes: settings.defaults.minutes }
+    : { ...newRule('folder', folder.name, settings.defaults), folderId: folder.id }
 }
 export function Logo() {
   return (

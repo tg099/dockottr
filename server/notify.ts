@@ -1,11 +1,16 @@
 import { z } from 'zod'
-import { services, type Channel } from '../shared.ts'
+import { notificationEvents, services, type Channel, type NotificationEvent } from '../shared.ts'
 import { Problem, channels, log } from './store.ts'
 
+export const eventSchema = z
+  .array(z.enum(notificationEvents))
+  .max(notificationEvents.length)
+  .refine((events) => new Set(events).size === events.length)
 export const channelSchema = z.object({
   service: z.enum(services),
   name: z.string().trim().min(1).max(64),
   enabled: z.boolean(),
+  events: eventSchema.default([...notificationEvents]),
   url: z.string().trim().max(2048).default(''),
   secret: z.string().trim().max(512).default(''),
   target: z.string().trim().max(256).default(''),
@@ -66,11 +71,28 @@ export async function send(c: Channel, text: string) {
     throw new Problem('Dienst nicht erreichbar. Adresse und Verbindung prüfen.')
   }
 }
-export async function notify(text: string) {
+export type Notice = { event: NotificationEvent; text: string }
+export function updateNotice(automatic: boolean, success: boolean, text: string): Notice {
+  const event = automatic
+    ? success
+      ? 'autoUpdated'
+      : 'autoFailed'
+    : success
+      ? 'manualUpdated'
+      : 'manualFailed'
+  return { event, text }
+}
+export async function notify(input: Notice | Notice[]) {
+  const notices = Array.isArray(input) ? input : [input]
   await Promise.all(
     channels()
       .filter((c) => c.enabled)
       .map(async (c) => {
+        const text = notices
+          .filter((n) => c.events.includes(n.event))
+          .map((n) => n.text)
+          .join('\n')
+        if (!text) return
         try {
           await send(c, text)
         } catch {

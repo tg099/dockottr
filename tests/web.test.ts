@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import { createServer as createEngine } from 'node:http'
-import type { Snapshot } from '../shared.ts'
+import { notificationEvents, type Snapshot } from '../shared.ts'
 
 test('first-admin race, sessions, viewer isolation, settings and channel secrets', async (t) => {
   const dir = mkdtempSync(tmpdir() + '/dockottr-web-')
@@ -90,10 +90,31 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   assert.match(fetched.headers.get('cache-control')!, /private/)
   assert.deepEqual(Buffer.from(await fetched.arrayBuffer()), icon)
   const old = JSON.stringify(initial.settings)
-  const updated = { previous: old, defaults: { minutes: 15, auto: false }, rules: [] }
+  const start = { date: '2026-04-04', time: '16:00', timeZone: 'Europe/Berlin' }
+  const updated = { previous: old, defaults: { minutes: 1440, auto: true, start }, rules: [] }
+  for (const invalid of [
+    { time: '24:00' },
+    { time: '1:5' },
+    { date: '2026-02-30' },
+    { timeZone: 'unknown' },
+  ]) {
+    const defaults = { ...updated.defaults, start: { ...start, ...invalid } }
+    assert.equal((await post('settings', { ...updated, defaults })).status, 400)
+  }
+  assert.equal(
+    (await post('settings', { ...updated, defaults: { minutes: 0, auto: false, start } })).status,
+    400,
+  )
+  assert.equal(
+    (await post('settings', { ...updated, defaults: { minutes: 0, auto: true } })).status,
+    400,
+  )
   assert.equal((await post('settings', updated)).status, 200)
   assert.equal((await post('settings', updated)).status, 409)
-  assert.equal((await state()).settings.defaults.minutes, 15)
+  assert.deepEqual((await state()).settings.defaults, updated.defaults)
+  assert.equal((await state()).containers[0].auto, true)
+  assert.deepEqual((await state()).containers[0].start, start)
+  assert.ok((await state()).containers[0].nextCheck)
   writeFileSync(
     dir + '/folderview2.json',
     JSON.stringify({ source: { name: 'Medien', regex: 'media', actions: ['hidden'] } }),
@@ -105,11 +126,21 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
     folderId: 'source',
     id: randomUUID(),
     name: 'Client',
+    start: { ...start, time: '07:30' },
     minutes: 60,
     auto: false,
     members: [],
   }
   const payload = { ...settings, previous: JSON.stringify(settings), rules: [folder] }
+  for (const invalid of [
+    { minutes: 0, auto: true },
+    { updates: 'blocked', auto: true },
+  ]) {
+    assert.equal(
+      (await post('settings', { ...payload, rules: [{ ...folder, ...invalid }] })).status,
+      400,
+    )
+  }
   assert.equal(
     (await post('settings', { ...payload, rules: [{ ...folder, folderId: 'unknown' }] })).status,
     409,
@@ -125,6 +156,7 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   assert.equal((await post('settings', payload)).status, 200)
   const saved = (await state()).settings
   assert.equal(saved.rules[0].name, 'Medien')
+  assert.deepEqual(saved.rules[0].start, folder.start)
   assert.deepEqual(saved.rules[0].members, [])
   writeFileSync(dir + '/folderview2.json', '[]')
   assert.equal(
@@ -135,25 +167,61 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   assert.equal((await post('users', { ...viewer, password: tooShort })).status, 400)
   assert.equal((await post('users', viewer)).status, 200)
   const viewerCookie = cookie(await request('login', viewer))
+  assert.equal((await request('history')).status, 401)
+  assert.equal((await request('history?filter=installed', undefined, viewerCookie)).status, 200)
+  assert.equal((await request('history?filter=invalid', undefined, admin)).status, 400)
+  assert.equal((await request('history?page=-1', undefined, admin)).status, 400)
+  assert.equal((await request('history/clear', { confirm: true }, viewerCookie)).status, 403)
+  assert.equal((await post('history/clear', {})).status, 400)
+  const beforeClear = await state()
+  assert.ok(beforeClear.events.length)
+  assert.equal((await post('history/clear', { confirm: true })).status, 200)
+  const afterClear = await state()
+  assert.deepEqual(afterClear.events, [])
+  assert.deepEqual(afterClear.settings, beforeClear.settings)
+  assert.equal(afterClear.containers[0].time, beforeClear.containers[0].time)
   assert.equal((await request(path, undefined, viewerCookie)).status, 200)
   assert.equal((await request('settings', updated, viewerCookie)).status, 403)
   const batch = { targets: [{ id: 'a'.repeat(64), digest: 'sha256:' + 'b'.repeat(64) }] }
   assert.equal((await request('update-all', batch, viewerCookie)).status, 403)
   assert.equal((await post('update-all', { targets: [] })).status, 400)
   assert.equal((await post('update-all', batch)).status, 409)
-  assert.equal(
-    (
-      await post('channels', {
-        service: 'Gotify',
-        name: 'test',
-        url: 'https://example.org',
-        secret: 'hidden-key',
-        enabled: false,
-      })
-    ).status,
-    200,
+  const delivered: string[] = []
+  const receiver = createEngine((req, res) => {
+    delivered.push(String(req.headers['x-gotify-key']))
+    res.end()
+  }).listen(0, '127.0.0.1')
+  await once(receiver, 'listening')
+  t.after(() => {
+    receiver.close()
+  })
+  const channel = {
+    service: 'Gotify',
+    name: 'test',
+    url: 'http://127.0.0.1:' + (receiver.address() as { port: number }).port,
+    secret: 'hidden-key',
+    enabled: false,
+  }
+  assert.equal((await post('channels', channel)).status, 200)
+  const [savedChannel] = (await state()).channels
+  assert.deepEqual(savedChannel.events, notificationEvents)
+  const endpoint = 'channels/' + savedChannel.id
+  const change = { action: 'events', events: ['autoUpdated', 'checkFailed'] }
+  assert.equal((await request(endpoint, change, viewerCookie)).status, 403)
+  for (const events of [undefined, ['unknown'], ['available', 'available']])
+    assert.equal((await post(endpoint, { action: 'events', events })).status, 400)
+  assert.equal((await post(endpoint, { ...change, secret: 'ignored', enabled: true })).status, 200)
+  assert.deepEqual((await state()).channels[0], { ...savedChannel, events: change.events })
+  assert.equal((await post('channels', { ...channel, events: ['available'] })).status, 200)
+  assert.equal((await post(endpoint, { action: 'events', events: [] })).status, 200)
+  assert.deepEqual(
+    (await state()).channels.map((c) => c.events),
+    [[], ['available']],
   )
-  assert.ok(!JSON.stringify(await state()).includes('hidden-key'))
+  assert.equal((await post(endpoint, { action: 'test' })).status, 200)
+  assert.deepEqual(delivered, ['hidden-key'])
+  const serialized = JSON.stringify(await state())
+  assert.ok(!serialized.includes(channel.secret) && !serialized.includes(channel.url))
   assert.deepEqual(
     ((await (await request('state', undefined, viewerCookie)).json()) as Snapshot).channels,
     [],

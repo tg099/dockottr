@@ -4,10 +4,12 @@ import helmet from 'helmet'
 import { z } from 'zod'
 import { auth, admin } from './auth.ts'
 import { Monitor } from './monitor.ts'
+import { startSchema } from './schedule.ts'
+import { clearHistory, history } from './history.ts'
 import { readFolders } from './folders.ts'
 import { readIcon } from './icons.ts'
 import { settings, channels, events, users, log, set, Problem } from './store.ts'
-import { notification, channelSchema, send } from './notify.ts'
+import { notification, channelSchema, eventSchema, send } from './notify.ts'
 import type { Snapshot } from '../shared.ts'
 
 const policy = z.object({
@@ -17,6 +19,7 @@ const policy = z.object({
     .max(43200)
     .refine((m) => m === 0 || m >= 5, 'Mindestens 5 Minuten wählen.'),
   auto: z.boolean(),
+  start: startSchema.optional(),
 })
 const label = z.string().trim().min(1).max(255)
 const rules = z.object({
@@ -64,6 +67,7 @@ app.get('/api/icons/:id', (req, res) => {
   if (!icon) return res.status(404).end()
   res.vary('Cookie').set('Cache-Control', 'private, max-age=3600').type(icon.type).send(icon.bytes)
 })
+app.get('/api/history', (req, res) => res.json(history(req.query)))
 app.get('/api/state', (_, res) => {
   const canEdit = res.locals.user.role === 'admin'
   const folderView = readFolders(monitor.containers)
@@ -79,22 +83,32 @@ app.get('/api/state', (_, res) => {
     events: events(),
     users: canEdit ? users() : [],
     channels: canEdit
-      ? channels().map(({ name, id, enabled, service, target }) => ({
+      ? channels().map(({ name, id, enabled, service, target, events }) => ({
           name,
           id,
           enabled,
           service,
           target,
+          events,
         }))
       : [],
   } satisfies Snapshot)
 })
 app.use('/api', admin)
+app.post('/api/history/clear', (req, res) => {
+  z.object({ confirm: z.literal(true) }).parse(req.body)
+  clearHistory()
+  res.json({ ok: true })
+})
 app.post('/api/settings', (req, res) => {
   const data = rules.parse(req.body)
   const previous = settings()
   if (req.body.previous !== JSON.stringify(previous))
     throw new Problem('Regeln wurden zwischenzeitlich geändert. Bitte neu öffnen.', 409)
+  if ([data.defaults, ...data.rules].some((p) => p.auto && !p.minutes))
+    throw new Problem('Automatische Updates brauchen ein Prüfintervall.')
+  if ([data.defaults, ...data.rules].some((p) => p.start && !p.minutes))
+    throw new Problem('Eine Uhrzeit braucht ein Prüfintervall.')
   const { folders } = readFolders(monitor.containers)
   const ids = new Set<string>()
   const keys = new Set<string>()
@@ -114,11 +128,9 @@ app.post('/api/settings', (req, res) => {
       throw new Problem('Bitte mindestens einen Container auswählen.')
     if (r.auto && r.updates === 'blocked')
       throw new Problem('Die Updatesperre schließt automatische Updates aus.')
-    if (r.auto && !r.minutes) throw new Problem('Automatische Updates brauchen ein Prüfintervall.')
     ids.add(r.id)
     keys.add(key)
   }
-  if (data.defaults.auto) throw new Problem('Automatische Updates sind nur in Regeln möglich.')
   set('settings', data)
   log('info', 'Prüfregeln geändert · ' + res.locals.user.name)
   res.json({ ok: true })
@@ -154,27 +166,40 @@ app.post('/api/channels', (req, res) => {
   log('info', c.name + ' · Dienst hinzugefügt')
   res.json({ ok: true })
 })
+const channelAction = z.union([
+  z.object({ action: z.enum(['test', 'toggle', 'remove']) }),
+  z.object({ action: z.literal('events'), events: eventSchema }),
+])
 app.post('/api/channels/:id', async (req, res) => {
   const id = req.params.id
-  const c = channels().find((c) => c.id === id)
+  const connections = channels()
+  const c = connections.find((c) => c.id === id)
   if (!c) throw new Problem('Dienst nicht gefunden.', 404)
-  const { action } = z.object({ action: z.enum(['test', 'toggle', 'remove']) }).parse(req.body)
+  const data = channelAction.parse(req.body)
+  const { action } = data
   if (action === 'test') await send(c, 'DockOttr · Deine Testnachricht ist angekommen!')
-  else if (action === 'toggle')
+  else if (action === 'remove')
     set(
       'channels',
-      channels().map((row) => (row.id === id ? { ...row, enabled: !row.enabled } : row)),
+      connections.filter((row) => row.id !== id),
     )
-  else
+  else {
+    const updated = action === 'events' ? { ...c, events: data.events } : { ...c, enabled: !c.enabled }
     set(
       'channels',
-      channels().filter((row) => row.id !== id),
+      connections.map((row) => (row.id === id ? updated : row)),
     )
+  }
   log(
     'info',
     c.name +
       ' · ' +
-      { test: 'Test gesendet', toggle: 'Status geändert', remove: 'Dienst entfernt' }[action],
+      {
+        test: 'Test gesendet',
+        toggle: 'Status geändert',
+        remove: 'Dienst entfernt',
+        events: 'Benachrichtigungen geändert',
+      }[action],
   )
   res.json({ ok: true })
 })

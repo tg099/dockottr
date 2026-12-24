@@ -1,56 +1,14 @@
 import { useState } from 'react'
+import { Plus, Trash2, Pencil, Send, Power, ShieldCheck, UserRound } from 'lucide-react'
 import {
-  Plus,
-  Trash2,
-  Pencil,
-  Send,
-  Power,
-  CheckCircle2,
-  AlertCircle,
-  Info,
-  ShieldCheck,
-  UserRound,
-} from 'lucide-react'
-import { services, type Channel, type User } from '../shared.ts'
+  notificationEvents,
+  services,
+  type NotificationEvent,
+  type PublicChannel,
+  type User,
+} from '../shared.ts'
 import { useApp, Modal, Form, Mark, Password } from './ui.tsx'
 
-export function HistoryView() {
-  const { data } = useApp()
-  return (
-    <>
-      <header className="page-title">
-        <div>
-          <h1>Verlauf</h1>
-          <p>Die letzten 200 Ereignisse auf deinem Server.</p>
-        </div>
-      </header>
-      <section className="panel">
-        {data.events.map((e) => (
-          <div className="listrow event" key={e.id}>
-            <span
-              className={
-                'metric-icon ' + (e.level === 'success' ? 'green' : e.level === 'error' ? 'red' : 'blue')
-              }
-            >
-              {e.level === 'error' ? (
-                <AlertCircle />
-              ) : e.level === 'success' ? (
-                <CheckCircle2 />
-              ) : (
-                <Info />
-              )}
-            </span>
-            <div className="grow">
-              <h3>{e.message}</h3>
-              <small>{new Date(e.time).toLocaleString('de-DE')}</small>
-            </div>
-          </div>
-        ))}
-        {!data.events.length && <p className="placeholder">Noch keine Einträge.</p>}
-      </section>
-    </>
-  )
-}
 export function Notifications() {
   const { data, open, run, fail } = useApp()
   const [testing, test] = useState('')
@@ -59,7 +17,7 @@ export function Notifications() {
       <header className="page-title">
         <div>
           <h1>Benachrichtigungen</h1>
-          <p>Neue Updates, Installationen und Fehler direkt erhalten.</p>
+          <p>Wähle für jede Verbindung, welche Meldungen du erhalten möchtest.</p>
         </div>
       </header>
       <div className="services">
@@ -67,12 +25,7 @@ export function Notifications() {
           <button
             key={service}
             className="panel"
-            onClick={() =>
-              open({
-                kind: 'channel',
-                channel: { service, name: service, enabled: true, id: '', target: '' },
-              })
-            }
+            onClick={() => open({ kind: 'channel', channel: service })}
           >
             <Mark name={service} />
             <strong>{service}</strong>
@@ -100,10 +53,23 @@ export function Notifications() {
               <div className="grow">
                 <h3>{c.name}</h3>
                 <small>
-                  {c.service} · {c.enabled ? 'Aktiv' : 'Pausiert'}
+                  {c.service} · {c.enabled ? 'Aktiv' : 'Pausiert'} ·{' '}
+                  {c.events.length === notificationEvents.length
+                    ? 'Alle Ereignisse'
+                    : c.events.length === 0
+                      ? 'Nur Testnachrichten'
+                      : `${c.events.length} von ${notificationEvents.length} Ereignissen`}
                 </small>
               </div>
               <div className="acts">
+                <button
+                  className="icon"
+                  title="Ereignisse auswählen"
+                  aria-label={'Ereignisse auswählen · ' + c.name}
+                  onClick={() => open({ kind: 'channel', channel: c })}
+                >
+                  <Pencil />
+                </button>
                 <button
                   className="icon"
                   title="Test senden"
@@ -146,59 +112,102 @@ export function Notifications() {
     </>
   )
 }
-export function ChannelEditor({ service }: { service: Channel['service'] }) {
+const eventLabels: Record<NotificationEvent, string> = {
+  available: 'Neues Update gefunden',
+  checkFailed: 'Prüfung fehlgeschlagen',
+  autoUpdated: 'Automatisches Update erfolgreich',
+  autoFailed: 'Automatisches Update fehlgeschlagen',
+  manualUpdated: 'Manuelles Update erfolgreich',
+  manualFailed: 'Manuelles Update fehlgeschlagen',
+}
+export function ChannelEditor({ channel }: { channel: PublicChannel | PublicChannel['service'] }) {
   const { run } = useApp()
+  const isNew = typeof channel === 'string'
+  const [events, setEvents] = useState<NotificationEvent[]>(() =>
+    isNew ? [...notificationEvents] : channel.events,
+  )
   return (
-    <Modal title={service + ' verbinden'}>
+    <Modal title={isNew ? channel + ' verbinden' : 'Ereignisse · ' + channel.name}>
       <Form
-        label="Verbinden"
+        label={isNew ? 'Verbinden' : 'Speichern'}
         submit={(fields) =>
-          run(
-            'channels',
-            { ...fields, service, enabled: true },
-            'Dienst hinzugefügt. Über das Papierflieger-Symbol kannst du ihn testen.',
-          )
+          isNew
+            ? run(
+                'channels',
+                { ...fields, service: channel, enabled: true, events },
+                'Dienst hinzugefügt. Über das Papierflieger-Symbol kannst du ihn testen.',
+              )
+            : run(
+                'channels/' + channel.id,
+                { action: 'events', events },
+                'Benachrichtigungen gespeichert.',
+              )
         }
       >
-        <label>
-          Name
-          <input name="name" defaultValue={service} maxLength={64} required />
-        </label>
-        {service !== 'Telegram' && (
-          <label>
-            {service === 'Discord' ? 'Webhook-URL' : 'Server-URL'}
-            <input
-              name="url"
-              type={service === 'Discord' ? 'password' : 'url'}
-              autoComplete="off"
-              defaultValue={service === 'ntfy' ? 'https://ntfy.sh' : ''}
-              placeholder="https://…"
-              required
-            />
-          </label>
-        )}
-        {(service === 'ntfy' || service === 'Telegram') && (
-          <label>
-            {service === 'ntfy' ? 'Thema' : 'Chat-ID'}
-            <input name="target" required />
-          </label>
-        )}
-        {service !== 'Discord' && (
-          <label>
-            {service === 'Telegram'
-              ? 'Bot-Token'
-              : service === 'Gotify'
-                ? 'App-Token'
-                : 'Zugriffstoken (optional)'}
-            <input autoComplete="off" type="password" name="secret" required={service !== 'ntfy'} />
-          </label>
-        )}
-        {service === 'ntfy' && (
-          <small>Nutze für private Informationen ein zugriffsgeschütztes Thema.</small>
-        )}
-        <small>Zugangsdaten werden nach dem Speichern nicht mehr angezeigt.</small>
+        {isNew && <ConnectionFields service={channel} />}
+        <fieldset className="notification-events">
+          <legend>Benachrichtigen bei</legend>
+          {notificationEvents.map((event) => (
+            <label key={event} className="switch">
+              {eventLabels[event]}
+              <input
+                type="checkbox"
+                checked={events.includes(event)}
+                onChange={(e) =>
+                  setEvents(
+                    e.target.checked ? [...events, event] : events.filter((item) => item !== event),
+                  )
+                }
+              />
+            </label>
+          ))}
+        </fieldset>
+        {!events.length && <small>Ohne Auswahl erhältst du nur Testnachrichten.</small>}
       </Form>
     </Modal>
+  )
+}
+function ConnectionFields({ service }: { service: PublicChannel['service'] }) {
+  return (
+    <>
+      <label>
+        Name
+        <input name="name" defaultValue={service} maxLength={64} required />
+      </label>
+      {service !== 'Telegram' && (
+        <label>
+          {service === 'Discord' ? 'Webhook-URL' : 'Server-URL'}
+          <input
+            name="url"
+            type={service === 'Discord' ? 'password' : 'url'}
+            autoComplete="off"
+            defaultValue={service === 'ntfy' ? 'https://ntfy.sh' : ''}
+            placeholder="https://…"
+            required
+          />
+        </label>
+      )}
+      {(service === 'ntfy' || service === 'Telegram') && (
+        <label>
+          {service === 'ntfy' ? 'Thema' : 'Chat-ID'}
+          <input name="target" required />
+        </label>
+      )}
+      {service !== 'Discord' && (
+        <label>
+          {service === 'Telegram'
+            ? 'Bot-Token'
+            : service === 'Gotify'
+              ? 'App-Token'
+              : 'Zugriffstoken (optional)'}
+          <input autoComplete="off" type="password" name="secret" required={service !== 'ntfy'} />
+        </label>
+      )}
+      {service === 'ntfy' && (
+        <small>Nutze für private Informationen ein zugriffsgeschütztes Thema.</small>
+      )}
+      <small>Zugangsdaten werden nach dem Speichern nicht mehr angezeigt.</small>
+    </>
   )
 }
 export function UserView() {

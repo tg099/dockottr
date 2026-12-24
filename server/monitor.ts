@@ -1,15 +1,16 @@
 import { docker, blocked, pinned, isSelf, type Engine } from './docker.ts'
 import { log, set, get, settings, Problem } from './store.ts'
-import { notify } from './notify.ts'
+import { notify, updateNotice, type Notice } from './notify.ts'
 import { update, journals, recover } from './update.ts'
 import { selfUpdate, awaitHandoff } from './self.ts'
 import { policies, readFolders } from './folders.ts'
 import { iconUrl } from './icons.ts'
+import { nextCheck } from './schedule.ts'
 import {
   resolve,
   withFolders,
   restriction,
-  autoEnabled,
+  autoStillAllowed,
   parallelUpdates,
   type UpdatePhase,
   type UpdateTarget,
@@ -18,9 +19,16 @@ import {
 } from '../shared.ts'
 
 const empty: Check = { status: 'pending', time: 0, detail: '', digest: '' }
-type RecordEntry = Check & { key: string; local: string; lastNotified?: string; failed?: string }
-export function due(c: Container, now = Date.now()) {
-  return c.minutes > 0 && (!c.time || c.time + c.minutes * 60000 <= now)
+type RecordEntry = Check & {
+  key: string
+  local: string
+  lastNotified?: string
+  failed?: string
+  scheduledAt?: number
+}
+export function due(c: Container, now = Date.now(), from = now - (now % 60000)) {
+  const next = nextCheck(c, c.time, from)
+  return next !== null && next <= now
 }
 export function message(e: unknown) {
   return e instanceof Problem ? e.message : 'Unerwarteter Fehler. Bitte Protokoll prüfen.'
@@ -30,6 +38,7 @@ type Job = { c: Container; automatic: boolean; phase: UpdatePhase }
 export class Monitor {
   private scan = ''
   private recovery = ''
+  private checkedThrough = 0
   private jobs = new Map<string, Job>()
   get checking() {
     return !!this.scan
@@ -59,20 +68,27 @@ export class Monitor {
   constructor(api: Engine = docker) {
     this.api = api
   }
+  // Cover ticks delayed by an active job. After a restart, don't install
+  // missed updates outside their scheduled time or repeat the current slot.
+  private scheduleFrom(name: string, now: number) {
+    const from = this.checkedThrough ? this.checkedThrough + 1 : now - (now % 60000)
+    return Math.max(from, (this.history[name]?.scheduledAt ?? 0) + 1)
+  }
   effective(view = readFolders(this.containers)) {
     const config = withFolders(settings(), view)
     const pending = journals()
+    const now = Date.now()
     return this.containers.map((c) => {
       const job = this.jobs.get(c.name)
-      const auto = autoEnabled(config, c)
+      const policy = resolve(config, c.name, c.self)
       const unresolved = !job && pending.some((j) => j.name === c.name || j.id === c.id)
       return {
         ...c,
-        ...resolve(config, c.name),
-        auto,
+        ...policy,
+        nextCheck: nextCheck(policy, c.time, this.scheduleFrom(c.name, now)),
         technicalBlock: c.blocked,
         updatePhase: job?.phase,
-        autoPaused: auto && !!restriction(config, c.name, c.state, true),
+        autoPaused: policy.auto && !!restriction(config, c.name, c.state, true),
         blocked:
           c.blocked ||
           restriction(config, c.name, c.state, false) ||
@@ -101,6 +117,7 @@ export class Monitor {
     const config = policies(visible)
     return visible.map(({ c, name, folderLabel }) => {
       const key = c.ImageID + ' ' + c.Image
+      const self = isSelf(c)
       const prev = this.history[name]
       const entry = prev?.key === key ? prev : { ...empty, local: '' }
       return {
@@ -112,8 +129,8 @@ export class Monitor {
         imageId: c.ImageID,
         state: c.State,
         blocked: blocked(c),
-        self: isSelf(c),
-        ...resolve(config, name),
+        self,
+        ...resolve(config, name, self),
         status: entry.status,
         digest: entry.digest,
         local: entry.local,
@@ -122,13 +139,17 @@ export class Monitor {
       }
     })
   }
-  async check(c: Container, registry: Map<string, ReturnType<Engine['distribution']>>) {
+  async check(
+    c: Container,
+    registry: Map<string, ReturnType<Engine['distribution']>>,
+    scheduledAt?: number,
+  ) {
     const key = c.imageId + ' ' + c.image
     const prev = this.history[c.name]
     let lastNotified = prev?.key === key ? prev.lastNotified : ''
     const failed = prev?.key === key ? prev.failed : ''
     const result = { ...empty, local: '' }
-    let notice = ''
+    let notice: Notice | undefined
     try {
       if (pinned(c.image)) {
         result.status = 'fixed'
@@ -158,19 +179,29 @@ export class Monitor {
             result.detail = 'Letztes Update fehlgeschlagen. Bitte manuell prüfen und erneut versuchen.'
           if (lastNotified !== result.digest) {
             lastNotified = result.digest
-            notice = 'Update verfügbar für ' + c.name + ' (' + c.image + ')'
+            notice = {
+              event: 'available',
+              text: 'Update verfügbar für ' + c.name + ' (' + c.image + ')',
+            }
           }
         }
       }
     } catch (error) {
       result.status = 'error'
       result.detail = message(error)
-      if (prev?.key !== key || prev?.detail !== result.detail) notice = c.name + ' · ' + result.detail
+      if (prev?.key !== key || prev?.detail !== result.detail)
+        notice = { event: 'checkFailed', text: c.name + ' · ' + result.detail }
     }
     result.time = Date.now()
-    this.history[c.name] = { ...result, key, lastNotified, failed }
+    this.history[c.name] = {
+      ...result,
+      key,
+      lastNotified,
+      failed,
+      scheduledAt: scheduledAt ?? prev?.scheduledAt,
+    }
     Object.assign(c, result)
-    if (notice) log(result.status === 'error' ? 'error' : 'info', notice)
+    if (notice) log(result.status === 'error' ? 'error' : 'info', notice.text, notice.event)
     return notice
   }
 
@@ -241,37 +272,47 @@ export class Monitor {
     if (notice) await notify(notice)
     if (original.status !== 'available' || original.digest !== digest)
       throw new Problem('Prüfergebnis geändert. Bitte nochmals kontrollieren.', 409)
-    const config = policies(this.containers)
-    if (restriction(config, c.name, c.state, automatic) || (automatic && !autoEnabled(config, c)))
+    if (!this.permitted(c, automatic))
       throw new Problem('Update ist durch die aktuellen Regeln gesperrt.', 403)
     job.phase = 'installing'
     await this.install(c, automatic)
   }
+  private permitted(c: Container, automatic: boolean) {
+    const config = policies(this.containers)
+    return automatic ? autoStillAllowed(config, c) : !restriction(config, c.name, c.state, false)
+  }
   async install(c: Container, automatic: boolean) {
-    const permitted = () => {
-      const current = policies(this.containers)
-      return !restriction(current, c.name, c.state, automatic) && (!automatic || autoEnabled(current, c))
-    }
+    const permitted = () => this.permitted(c, automatic)
     if (!permitted()) throw new Problem('Update ist durch die aktuellen Regeln gesperrt.', 403)
-    let installed = false
+    let completed = false
+    let notice: Notice | undefined
     try {
-      if (c.self) await selfUpdate(this.api, c, automatic, permitted)
-      else await update(this.api, c, permitted)
-      installed = true
-      const text = c.name + ' · ' + (automatic ? 'Automatisch aktualisiert' : 'Manuell aktualisiert')
-      log('success', text)
-      await notify(text)
+      const replaced = c.self
+        ? await selfUpdate(this.api, c, automatic, permitted)
+        : await update(this.api, c, permitted)
+      completed = true
+      if (replaced) {
+        const text = c.name + ' · ' + (automatic ? 'Automatisch aktualisiert' : 'Manuell aktualisiert')
+        notice = updateNotice(automatic, true, text)
+      } else log('info', c.name + ' · Image bereits aktuell. Kein Austausch erforderlich.')
     } catch (e) {
       this.history[c.name].failed = c.digest
       this.history[c.name].detail = message(e)
       set('checks', this.history)
-      const text = c.name + ' · Update fehlgeschlagen. ' + message(e)
-      log('error', text)
-      await notify(text)
+      const text =
+        c.name +
+        (automatic ? ' · Automatisches' : ' · Manuelles') +
+        ' Update fehlgeschlagen. ' +
+        message(e)
+      notice = updateNotice(automatic, false, text)
+    }
+    if (notice) {
+      log(completed ? 'success' : 'error', notice.text, notice.event)
+      await notify(notice)
     }
     // Other jobs can be between rename and create. Only replace our own row.
     const [refreshed] = await this.readContainers(c.name)
-    if (refreshed && installed) await this.check(refreshed, new Map())
+    if (refreshed && completed) await this.check(refreshed, new Map())
     const index = this.containers.findIndex((row) => row.id === c.id)
     if (index >= 0) {
       if (refreshed) this.containers[index] = refreshed
@@ -300,23 +341,29 @@ export class Monitor {
             set('lastDockerError', Date.now())
           }
           this.offline = true
+          this.checkedThrough = 0
           throw e
         }
       }
+      const now = Date.now()
       const list = this.containers.filter(
-        (c) => !this.jobs.has(c.name) && (id ? c.id === id : mode !== 'scheduled' || due(c)),
+        (c) =>
+          !this.jobs.has(c.name) &&
+          (!id || c.id === id) &&
+          (mode !== 'scheduled' || due(c, now, this.scheduleFrom(c.name, now))),
       )
+      if (mode === 'scheduled') this.checkedThrough = now
       if (id && !list.length) throw new Problem('Container nicht gefunden.', 404)
       if (!list.length) return
       const registry = new Map<string, ReturnType<Engine['distribution']>>()
       let index = 0,
         finished = 0
-      const notices: string[] = []
+      const notices: Notice[] = []
       this.scan = 'Prüfe 0 von ' + list.length
       const worker = async () => {
         while (index < list.length) {
           const c = list[index++]
-          const notice = await this.check(c, registry)
+          const notice = await this.check(c, registry, mode === 'scheduled' ? now : undefined)
           if (notice) notices.push(notice)
           this.scan = 'Prüfe ' + ++finished + ' von ' + list.length
         }
@@ -334,22 +381,20 @@ export class Monitor {
           ' Updates · ' +
           errors +
           ' Fehler',
+        'checked',
       )
-      if (notices.length) await notify(notices.join('\n'))
+      if (notices.length) await notify(notices)
       if (mode === 'scheduled') {
         const config = policies(this.containers)
         const pending = journals()
         for (const c of list) {
           if (
-            c.auto &&
-            resolve(config, c.name).source === c.source &&
             c.status === 'available' &&
             !c.blocked &&
             !this.jobs.has(c.name) &&
             !pending.some((j) => j.name === c.name) &&
-            !restriction(config, c.name, c.state, true) &&
             this.history[c.name].failed !== c.digest &&
-            autoEnabled(config, c)
+            autoStillAllowed(config, c)
           ) {
             this.jobs.set(c.name, { c: { ...c }, automatic: true, phase: 'queued' })
           }

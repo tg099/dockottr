@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   Plus,
   Timer,
+  X,
   TextSearch,
   Layers3,
   Box,
@@ -17,8 +18,26 @@ import {
   Folder,
   Folders,
 } from 'lucide-react'
-import { applies, resolve, withFolders, type Rule, type Settings } from '../shared.ts'
-import { useApp, interval, Modal, Form, newRule, folderRule, ContainerMark } from './ui.tsx'
+import {
+  applies,
+  autoEnabled,
+  resolve,
+  restriction,
+  withFolders,
+  type Policy,
+  type Rule,
+  type Settings,
+} from '../shared.ts'
+import {
+  useApp,
+  interval,
+  scheduleLabel,
+  Modal,
+  Form,
+  newRule,
+  folderRule,
+  ContainerMark,
+} from './ui.tsx'
 
 const kinds = [
   ['container', 'Container', Box],
@@ -41,6 +60,23 @@ function useSave() {
   const { run, data } = useApp()
   return (settings: Settings) =>
     run('settings', { ...settings, previous: JSON.stringify(data.settings) }, 'Prüfregeln gespeichert.')
+}
+function UpdateMode({ policy }: { policy: Policy & Pick<Rule, 'updates'> }) {
+  if (policy.updates === 'blocked')
+    return (
+      <span className="badge neutral">
+        <LockKeyhole />
+        Updates gesperrt
+      </span>
+    )
+  if (!policy.minutes) return null
+  if (!policy.auto) return <span className="badge neutral">Nur prüfen</span>
+  return (
+    <span className="badge blue">
+      <Zap />
+      {policy.updates === 'running' ? 'Auto nur im Betrieb' : 'Auto-Updates'}
+    </span>
+  )
 }
 function Members({ names }: { names: string[] }) {
   const { data } = useApp()
@@ -104,23 +140,13 @@ function FolderRules() {
                     </summary>
                     <Members names={folder.members} />
                   </details>
-                  {rule && (
-                    <small>
-                      {interval(rule.minutes)} ·{' '}
-                      {rule.updates === 'blocked'
-                        ? 'Updates gesperrt'
-                        : rule.auto
-                          ? settings.runningOnly || rule.updates === 'running'
-                            ? 'Auto nur im Betrieb'
-                            : 'Auto-Updates an'
-                          : 'Manuelle Updates'}
-                    </small>
-                  )}
+                  {rule && <small>{scheduleLabel(rule)}</small>}
                 </>
               ) : (
                 <small>{error ? 'Zuordnung unbekannt' : 'Ordner entfernt · Regel inaktiv'}</small>
               )}
             </div>
+            {folder && rule && <UpdateMode policy={rule} />}
             <div className="acts">
               {folder &&
                 (rule ? (
@@ -191,22 +217,25 @@ export function Rules() {
       <header className="page-title">
         <div>
           <h1>Prüfregeln</h1>
-          <p>Lege fest, wann DockOttr nach Updates sucht.</p>
+          <p>Wähle Prüfzeiten und automatische Updates für deine Container.</p>
         </div>
-        <button className="primary" onClick={() => open({ kind: 'rule', rule: newRule('group') })}>
+        <button
+          className="primary"
+          onClick={() => open({ kind: 'rule', rule: newRule('group', '', settings.defaults) })}
+        >
           <Plus />
           Neue Regel
         </button>
       </header>
-      <div className="panel listrow">
+      <div className="panel listrow default-rule">
         <span className="metric-icon green">
           <Timer />
         </span>
         <div className="grow">
           <h3>Standardintervall</h3>
-          <p>Gilt für alle Container ohne eigene Regel.</p>
+          <p>{scheduleLabel(settings.defaults)} · Für Container ohne passende Regel</p>
         </div>
-        <strong>{interval(settings.defaults.minutes)}</strong>
+        <UpdateMode policy={settings.defaults} />
         <button
           className="icon"
           aria-label="Standardintervall ändern"
@@ -250,7 +279,10 @@ export function Rules() {
                 <Icon />
                 {kind === 'group' ? 'Gruppen' : kind === 'match' ? 'Namensregeln' : 'Einzelne Container'}
               </h2>
-              <button className="textbtn" onClick={() => open({ kind: 'rule', rule: newRule(kind) })}>
+              <button
+                className="textbtn"
+                onClick={() => open({ kind: 'rule', rule: newRule(kind, '', settings.defaults) })}
+              >
                 <Plus />
                 {title}
               </button>
@@ -272,28 +304,11 @@ export function Rules() {
                 <div className="grow">
                   <h3>{kind === 'match' ? 'Enthält „' + r.name + '“' : r.name}</h3>
                   <p>
-                    {interval(r.minutes)} · {containers.filter((c) => c.source === r.id).length} von{' '}
+                    {scheduleLabel(r)} · {containers.filter((c) => c.source === r.id).length} von{' '}
                     {containers.filter((c) => applies(r, c.name)).length} Treffern aktiv
                   </p>
                 </div>
-                {r.updates === 'blocked' && (
-                  <span className="badge neutral">
-                    <LockKeyhole />
-                    Gesperrt
-                  </span>
-                )}
-                {r.updates === 'running' && (
-                  <span className="badge neutral">
-                    <CirclePlay />
-                    Auto nur im Betrieb
-                  </span>
-                )}
-                {r.auto && (
-                  <span className="badge blue">
-                    <Zap />
-                    Auto
-                  </span>
-                )}
+                <UpdateMode policy={r} />
                 <div className="acts">
                   {kind !== 'container' && list.length > 1 && (
                     <>
@@ -348,7 +363,16 @@ export function Rules() {
     </>
   )
 }
-function Schedule({ value, onChange }: { value: number; onChange: (m: number) => void }) {
+function firstStart(time: string) {
+  const day = new Date()
+  if (time < day.toTimeString().slice(0, 5)) day.setDate(day.getDate() + 1)
+  const date = new Date(Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()))
+    .toISOString()
+    .slice(0, 10)
+  return { time, date, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+}
+function Schedule({ policy, onChange }: { policy: Policy; onChange: (p: Partial<Policy>) => void }) {
+  const { minutes: value, start } = policy
   const presets = [15, 30, 60, 180, 360, 720, 1440, 10080, 0]
   const [custom, setCustom] = useState(!presets.includes(value))
   return (
@@ -360,7 +384,14 @@ function Schedule({ value, onChange }: { value: number; onChange: (m: number) =>
           onChange={(e) => {
             const n = Number(e.target.value)
             setCustom(n === -1)
-            onChange(n === -1 ? value || 60 : n)
+            if (!n) onChange({ minutes: 0, auto: false, start: undefined })
+            else {
+              const minutes = n === -1 ? value || 60 : n
+              onChange({
+                minutes,
+                start: start && value > 1440 && minutes <= 1440 ? firstStart(start.time) : start,
+              })
+            }
           }}
         >
           {presets.map((m) => (
@@ -381,9 +412,58 @@ function Schedule({ value, onChange }: { value: number; onChange: (m: number) =>
             max={43200}
             step="1"
             value={value || ''}
-            onChange={(e) => onChange(Number(e.target.value))}
+            onChange={(e) => onChange({ minutes: Number(e.target.value) })}
           />
         </label>
+      )}
+      {(value > 0 || custom) && (
+        <div className="schedule-time">
+          <label>
+            Uhrzeit (optional)
+            <input
+              type="time"
+              step={60}
+              value={start?.time ?? ''}
+              onChange={(e) => {
+                const time = e.target.value.slice(0, 5)
+                onChange({
+                  start: !time
+                    ? undefined
+                    : start && value > 1440
+                      ? { ...start, time }
+                      : firstStart(time),
+                })
+              }}
+            />
+          </label>
+          {start && (
+            <button
+              type="button"
+              className="icon"
+              aria-label="Uhrzeit entfernen"
+              title="Uhrzeit entfernen"
+              onClick={() => onChange({ start: undefined })}
+            >
+              <X />
+            </button>
+          )}
+          {start && value > 1440 && (
+            <label>
+              Startdatum
+              <input
+                type="date"
+                required
+                value={start.date}
+                onChange={(e) => onChange({ start: { ...start, date: e.target.value } })}
+              />
+            </label>
+          )}
+          <small>
+            {start
+              ? `${scheduleLabel(policy)} Uhr · ${start.timeZone}. Manuelle Prüfungen verschieben den Zeitplan nicht.`
+              : 'Ohne Uhrzeit beginnt das Intervall nach jeder Prüfung neu.'}
+          </small>
+        </div>
       )}
     </>
   )
@@ -404,10 +484,12 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
   const byName = new Map(data.containers.map((c) => [c.name, c]))
   const candidate = { ...r, name: r.name.trim(), members: r.kind === 'group' ? r.members : [] }
   const updated = isDefault
-    ? { ...settings, defaults: { minutes: r.minutes, auto: false } }
+    ? { ...settings, defaults: { minutes: r.minutes, auto: r.auto, start: r.start } }
     : replace(settings, candidate)
   const preview = withFolders(updated, data.folderView)
-  const active = data.containers.filter((c) => resolve(preview, c.name).source === r.id)
+  const active = data.containers.filter(
+    (c) => resolve(preview, c.name).source === (isDefault ? '' : r.id),
+  )
   const folders = data.folderView.folders.filter(
     (f) => !settings.rules.some((row) => row.id !== r.id && row.folderId === f.id),
   )
@@ -415,8 +497,9 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
   const auto = active.filter(
     (c) =>
       !c.technicalBlock &&
-      (!c.self || r.kind === 'container') &&
-      (!(settings.runningOnly || r.updates === 'running') || c.state === 'running'),
+      c.status !== 'fixed' &&
+      autoEnabled(preview, c) &&
+      !restriction(preview, c.name, c.state, true),
   )
   const title = isDefault ? 'Standardintervall' : existing ? 'Regel bearbeiten' : 'Neue Regel'
   return (
@@ -527,76 +610,76 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
                 </div>
               </div>
             )}
-            {r.kind !== 'container' && r.name.trim() && (
-              <details open={r.kind === 'folder'}>
-                <summary>Wirksam für {active.length} Container</summary>
-                <Members names={active.map((c) => c.name)} />
-                {folder && folder.members.length > active.length && (
-                  <small>{folder.members.length - active.length} durch andere Regeln festgelegt</small>
-                )}
-              </details>
-            )}
           </>
         )}
-        <Schedule
-          value={r.minutes}
-          onChange={(minutes) => patch({ minutes, auto: !!minutes && r.auto })}
-        />
+        {(isDefault || (r.kind !== 'container' && r.name.trim())) && (
+          <details open={r.kind === 'folder'}>
+            <summary>
+              {isDefault
+                ? `${active.length} Container ohne passende Regel`
+                : `Wirksam für ${active.length} Container`}
+            </summary>
+            <Members names={active.map((c) => c.name)} />
+            {folder && folder.members.length > active.length && (
+              <small>{folder.members.length - active.length} durch andere Regeln festgelegt</small>
+            )}
+          </details>
+        )}
+        <Schedule policy={r} onChange={patch} />
         {!isDefault && (
-          <>
-            <label>
-              Updates
-              <select
-                value={r.updates || 'allowed'}
-                onChange={(e) =>
-                  patch({
-                    updates: e.target.value as Rule['updates'],
-                    auto: e.target.value === 'blocked' ? false : r.auto,
-                  })
-                }
-              >
-                <option value="allowed">
-                  {settings.runningOnly
-                    ? 'Standard · Auto nur im Betrieb'
-                    : 'Standard · Auto auch gestoppt'}
-                </option>
-                <option value="running">Auto nur im Betrieb</option>
-                <option value="blocked">Updates deaktivieren</option>
-              </select>
-            </label>
-            {r.updates === 'blocked' ? (
+          <label>
+            Updates
+            <select
+              value={r.updates || 'allowed'}
+              onChange={(e) =>
+                patch({
+                  updates: e.target.value as Rule['updates'],
+                  auto: e.target.value === 'blocked' ? false : r.auto,
+                })
+              }
+            >
+              <option value="allowed">
+                {settings.runningOnly
+                  ? 'Standard · Auto nur im Betrieb'
+                  : 'Standard · Auto auch gestoppt'}
+              </option>
+              <option value="running">Auto nur im Betrieb</option>
+              <option value="blocked">Updates deaktivieren</option>
+            </select>
+          </label>
+        )}
+        {r.updates === 'blocked' ? (
+          <small>
+            Manuelle und automatische Installationen sind gesperrt. Wähle „Nur manuell“ als
+            Prüfintervall, um auch geplante Prüfungen auszuschalten.
+          </small>
+        ) : (
+          <label className="switch">
+            <span>
+              Automatisch aktualisieren
               <small>
-                Manuelle und automatische Installationen sind gesperrt. Wähle „Nur manuell“ als
-                Prüfintervall, um auch geplante Prüfungen auszuschalten.
+                {!r.minutes ? 'Wähle dafür ein Prüfintervall.' : 'Nur bei geplanten Prüfungen.'}
+                {!!r.minutes &&
+                  r.kind !== 'container' &&
+                  ' DockOttr selbst braucht eine eigene Containerregel.'}
               </small>
-            ) : (
-              <label className="switch">
-                <span>
-                  Automatisch aktualisieren
-                  <small>
-                    {r.kind === 'container'
-                      ? 'Nur bei geplanten Prüfungen'
-                      : 'Nur bei geplanten Prüfungen. DockOttr selbst braucht eine eigene Containerregel.'}
-                  </small>
-                </span>
-                <input
-                  type="checkbox"
-                  disabled={!r.minutes}
-                  checked={r.auto}
-                  onChange={(e) => patch({ auto: e.target.checked })}
-                />
-              </label>
-            )}
-            {r.auto && (
-              <label className="notice warning">
-                <input type="checkbox" required />
-                <span>
-                  Ich erlaube den automatischen Austausch passender Container (derzeit {auto.length}).
-                  Dienste können kurz ausfallen. Backups der Daten sind wichtig.
-                </span>
-              </label>
-            )}
-          </>
+            </span>
+            <input
+              type="checkbox"
+              disabled={!r.minutes}
+              checked={r.auto}
+              onChange={(e) => patch({ auto: e.target.checked })}
+            />
+          </label>
+        )}
+        {r.auto && (
+          <label className="notice warning">
+            <input type="checkbox" required />
+            <span>
+              Ich erlaube den automatischen Austausch passender Container (derzeit {auto.length}).
+              Dienste können kurz ausfallen. Backups der Daten sind wichtig.
+            </span>
+          </label>
         )}
       </Form>
     </Modal>

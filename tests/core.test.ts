@@ -8,6 +8,7 @@ import {
   autoEnabled,
   restriction,
   defaults,
+  notificationEvents,
   type Container,
   type Rule,
   type Channel,
@@ -52,13 +53,27 @@ test('container > ordered groups > ordered substrings > defaults', () => {
   config.rules.pop()
   assert.equal(resolve(config, name).source, 'firstgroup')
   assert.equal(resolve(config, 'NEXTCLOUD').source, 'cloudmatch')
-  assert.deepEqual(resolve(config, 'other'), { minutes: 360, auto: false, source: '' })
+  assert.deepEqual(resolve(config, 'other'), { minutes: 360, auto: false, source: '', start: undefined })
 })
 test('scheduler respects manual-only and due times', () => {
   const row = { minutes: 5, time: 1 } as Container
   assert.ok(due(row, 300001))
   assert.ok(!due(row, 300000))
   assert.ok(!due({ ...row, minutes: 0, time: 0 }, 300000))
+})
+test('default automation applies only without a matching rule and never to DockOttr itself', () => {
+  const config = {
+    ...defaults,
+    defaults: { minutes: 15, auto: true },
+    rules: [rule('group', 'databases'), rule('match', 'web'), rule('container', 'cache')],
+  }
+  assert.deepEqual(resolve(config, 'new'), { minutes: 15, auto: true, source: '', start: undefined })
+  for (const name of ['Nextcloud-db', 'web-1', 'cache']) {
+    assert.equal(autoEnabled(config, { name }), false)
+    assert.equal(resolve(config, name).minutes, 60)
+  }
+  assert.equal(autoEnabled(config, { name: 'dockottr', self: true }), false)
+  assert.equal(autoEnabled({ ...config, defaults: { minutes: 0, auto: true } }, { name: 'new' }), false)
 })
 test('only the configured proxy can supply a setup address inside the home subnet', async () => {
   assert.ok(await allowed('::ffff:127.0.0.1', '192.168.10.4'))
@@ -89,6 +104,7 @@ test('notification payloads and endpoint checks', () => {
     name: 'test',
     id: '1',
     service: 'Gotify',
+    events: [...notificationEvents],
     url: 'https://example.org/',
     enabled: true,
     target: 'hello',
@@ -184,6 +200,25 @@ test('manual checks never upgrade, only opted-in scheduled checks may install', 
   await until(() => !monitor.busy)
   assert.equal(checked, 1)
   assert.throws(() => monitor.requestUpdates([{ id, digest: old }], 'tester'))
+
+  const config = { ...defaults, defaults: { minutes: 15, auto: true } }
+  set('settings', config)
+  assert.equal(monitor.effective()[0].auto, true)
+  await monitor.run('manual')
+  await monitor.run('scheduled')
+  await until(() => !monitor.busy)
+  assert.equal(checked, 1)
+  monitor.history.nextcloud.time = 0
+  await monitor.run('scheduled')
+  await until(() => !monitor.busy)
+  assert.equal(checked, 2)
+
+  set('settings', { ...config, rules: [rule('container', 'nextcloud')] })
+  monitor.history.nextcloud.time = 0
+  await monitor.run('scheduled')
+  await until(() => !monitor.busy)
+  assert.equal(monitor.effective()[0].auto, false)
+  assert.equal(checked, 2)
 })
 
 async function until(ready: () => boolean) {

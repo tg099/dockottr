@@ -1,6 +1,7 @@
 export const minPasswordLength = 8
 
-export type Policy = { minutes: number; auto: boolean }
+export type Start = { time: string; date: string; timeZone: string }
+export type Policy = { minutes: number; auto: boolean; start?: Start }
 export type Rule = Policy & {
   id: string
   kind: 'container' | 'group' | 'folder' | 'match'
@@ -64,23 +65,49 @@ export function restriction(
     return 'Auto-Updates sind auf laufende Container beschränkt.'
   return ''
 }
-export function resolve(settings: Settings, name: string) {
+export function resolve(settings: Settings, name: string, self = false) {
   const rule = matchingRule(settings, name)
-  if (rule) {
-    return { minutes: rule.minutes, auto: rule.auto && rule.updates !== 'blocked', source: rule.id }
+  const { minutes, auto, start } = rule ?? settings.defaults
+  return {
+    minutes,
+    start,
+    auto: auto && minutes > 0 && rule?.updates !== 'blocked' && (!self || rule?.kind === 'container'),
+    source: rule?.id ?? '',
   }
-  return { ...settings.defaults, source: '' }
 }
 export function autoEnabled(config: Settings, c: { name: string; self?: boolean }) {
-  const rule = matchingRule(config, c.name)
-  return !!rule?.auto && rule.updates !== 'blocked' && (!c.self || rule.kind === 'container')
+  return resolve(config, c.name, c.self).auto
+}
+// A queued installation belongs to the schedule that initiated its check.
+export function autoStillAllowed(config: Settings, c: Container) {
+  const current = resolve(config, c.name, c.self)
+  return (
+    c.auto &&
+    current.auto &&
+    current.source === c.source &&
+    current.minutes === c.minutes &&
+    current.start?.time === c.start?.time &&
+    current.start?.date === c.start?.date &&
+    current.start?.timeZone === c.start?.timeZone &&
+    !restriction(config, c.name, c.state, true)
+  )
 }
 export const services = ['Discord', 'ntfy', 'Gotify', 'Telegram'] as const
+export const notificationEvents = [
+  'available',
+  'checkFailed',
+  'autoUpdated',
+  'autoFailed',
+  'manualUpdated',
+  'manualFailed',
+] as const
+export type NotificationEvent = (typeof notificationEvents)[number]
 export type Channel = {
   id: string
   service: (typeof services)[number]
   name: string
   enabled: boolean
+  events: NotificationEvent[]
   url: string
   target: string
   secret: string
@@ -99,6 +126,7 @@ export type UpdatePhase = 'queued' | 'checking' | 'installing'
 export type UpdateTarget = { id: string; digest: string }
 export type Container = Check &
   ReturnType<typeof resolve> & {
+    nextCheck?: number | null
     id: string
     name: string
     folderLabel?: string
@@ -117,7 +145,32 @@ export type EventItem = {
   id: number
   time: number
   level: 'error' | 'success' | 'info'
+  kind: NotificationEvent | 'updated' | 'updateFailed' | 'checked' | 'other'
   message: string
+}
+export function isInstalledUpdate(e: EventItem) {
+  return e.kind === 'autoUpdated' || e.kind === 'manualUpdated' || e.kind === 'updated'
+}
+export const historyFilters = {
+  all: 'Alle Ereignisse',
+  installed: 'Ausgeführte Updates',
+  autoUpdated: 'Automatisch aktualisiert',
+  manualUpdated: 'Manuell aktualisiert',
+  updateFailed: 'Fehlgeschlagene Updates',
+  available: 'Neue Updates gefunden',
+  checked: 'Prüfungen',
+  error: 'Alle Fehler',
+  success: 'Alle Erfolge',
+  info: 'Alle Hinweise',
+}
+export type HistoryFilter = keyof typeof historyFilters
+export const historyLimit = 10000
+export type HistoryPage = {
+  entries: EventItem[]
+  total: number
+  matches: number
+  page: number
+  pages: number
 }
 export type Snapshot = {
   folderView: FolderView

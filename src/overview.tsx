@@ -29,7 +29,7 @@ import { parallelUpdates, withFolders, type Container } from '../shared.ts'
 import {
   useApp,
   formatTime,
-  interval,
+  scheduleLabel,
   ruleLabel,
   ContainerMark,
   newRule,
@@ -341,7 +341,7 @@ export function Overview() {
                   ) : (
                     <Clock3 />
                   )}
-                  {interval(c.minutes)}
+                  {scheduleLabel(c)}
                 </span>
                 <small>
                   {c.blocked
@@ -388,10 +388,7 @@ export function Overview() {
                       onClick={() =>
                         open({
                           kind: 'rule',
-                          rule:
-                            source?.kind === 'container'
-                              ? source
-                              : { ...newRule('container', c.name), minutes: c.minutes },
+                          rule: source?.kind === 'container' ? source : newRule('container', c.name, c),
                         })
                       }
                     >
@@ -435,13 +432,14 @@ export function Overview() {
 }
 export function Details({ c, update }: { c: Container; update: boolean }) {
   const { data, open, admin, run, fail } = useApp()
-  const source = withFolders(data.settings, data.folderView).rules.find((r) => r.id === c.source)
+  const live = data.containers.find((row) => row.id === c.id)
+  const current = live || c
+  const source = withFolders(data.settings, data.folderView).rules.find((r) => r.id === current.source)
   const folder = data.folderView.folders.find((f) => f.members.includes(c.name))
   const running = c.state === 'running'
-  const live = data.containers.find((row) => row.id === c.id)
   const unavailable = !live || data.restarting || data.offline || !!live.updatePhase
   const allowed = admin && !c.blocked && c.status === 'available'
-  const next = c.time + c.minutes * 60000
+  const next = current.nextCheck
   return (
     <Modal title={update ? 'Update installieren' : 'Containerdetails'}>
       <div className="summary">
@@ -486,23 +484,34 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
               Prüfintervall
             </dt>
             <dd>
-              {interval(c.minutes)} · {ruleLabel(source)}
+              {scheduleLabel(current)} · {ruleLabel(source)}
             </dd>
             <dt>
               <History />
               Letzte Prüfung
             </dt>
-            <dd>{c.time ? new Date(c.time).toLocaleString('de-DE') : 'Ausstehend'}</dd>
+            <dd>{current.time ? new Date(current.time).toLocaleString('de-DE') : 'Ausstehend'}</dd>
             <dt>Nächste Prüfung</dt>
             <dd>
-              {!c.minutes
+              {next == null
                 ? 'Manuell'
-                : !c.time || Date.now() >= next
+                : Date.now() >= next
                   ? 'In Kürze'
-                  : new Date(next).toLocaleString('de-DE')}
+                  : new Date(next).toLocaleString('de-DE', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                      timeZone: current.start?.timeZone,
+                    })}
+              {current.start && <small>{current.start.timeZone}</small>}
             </dd>
             <dt>Auto-Update</dt>
-            <dd>{c.autoPaused ? 'Pausiert bis zum Start' : c.auto && !c.blocked ? 'Aktiv' : 'Aus'}</dd>
+            <dd>
+              {!current.auto || current.blocked
+                ? 'Aus'
+                : current.autoPaused
+                  ? 'Pausiert bis zum Start'
+                  : 'Aktiv'}
+            </dd>
           </>
         )}
         {c.local && (
@@ -542,10 +551,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
               onClick={() =>
                 open({
                   kind: 'rule',
-                  rule:
-                    source?.kind === 'container'
-                      ? source
-                      : { ...newRule('container', c.name), minutes: c.minutes },
+                  rule: source?.kind === 'container' ? source : newRule('container', c.name, current),
                 })
               }
             >

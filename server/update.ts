@@ -143,7 +143,7 @@ export async function update(api: Engine, c: Container, stillAllowed: () => bool
   const fresh = await api.image(c.image)
   if (!fresh.RepoDigests?.some((d) => d.endsWith('@' + c.digest)))
     throw new Problem('Tag hat sich geändert. Bitte neu prüfen.')
-  if (fresh.Id === old.Image) return
+  if (fresh.Id === old.Image) return false
   const check = await api.inspect(c.id)
   if (
     check.Name !== old.Name ||
@@ -187,6 +187,7 @@ export async function update(api: Engine, c: Container, stillAllowed: () => bool
     }
     await api.remove(old.Id)
     clearJournal(job)
+    return true
   } catch (error) {
     try {
       await recover(api, job)

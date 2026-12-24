@@ -13,7 +13,7 @@ import {
   KeyRound,
   ChevronDown,
 } from 'lucide-react'
-import type { Session, Snapshot, User } from '../shared.ts'
+import { isInstalledUpdate, type Session, type Snapshot, type User } from '../shared.ts'
 import {
   api,
   RequestError,
@@ -29,7 +29,8 @@ import {
 } from './ui.tsx'
 import { Details, Overview, UpdateAll } from './overview.tsx'
 import { RuleEditor, Rules } from './rules.tsx'
-import { HistoryView, Notifications, UserView, UserEditor, ChannelEditor } from './admin.tsx'
+import { HistoryView } from './history.tsx'
+import { Notifications, UserView, UserEditor, ChannelEditor } from './admin.tsx'
 import { Otter } from './otter.tsx'
 import './styles.css'
 
@@ -70,7 +71,7 @@ function EditorView({ editor }: { editor: Editor }) {
     case 'rule':
       return <RuleEditor rule={editor.rule} />
     case 'channel':
-      return <ChannelEditor service={editor.channel!.service} />
+      return <ChannelEditor channel={editor.channel} />
     case 'user':
       return <UserEditor user={editor.user} />
     case 'password':
@@ -89,7 +90,7 @@ function EditorView({ editor }: { editor: Editor }) {
     case 'confirm':
       return (
         <Modal title={editor.title}>
-          <Form danger label="Entfernen" submit={editor.submit}>
+          <Form danger label={editor.label || 'Entfernen'} submit={editor.submit}>
             <p>{editor.description}</p>
           </Form>
         </Modal>
@@ -135,9 +136,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
         if (self && !currentImage.current) currentImage.current = self.imageId
         if (lastEvent.current !== null) {
           const fresh = latest.events.filter((event) => event.id > lastEvent.current!)
-          const outcome = fresh.find(
-            (e) => e.level === 'error' || (e.level === 'success' && e.message.includes('aktualisiert')),
-          )
+          const outcome = fresh.find((e) => e.level === 'error' || isInstalledUpdate(e))
           if (outcome) tell({ message: outcome.message, error: outcome.level === 'error' })
         }
         lastEvent.current = latest.events[0]?.id || 0

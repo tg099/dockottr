@@ -1,16 +1,16 @@
 import { statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
-import { type Container, autoEnabled, restriction } from '../shared.ts'
+import { type Container, autoStillAllowed, restriction } from '../shared.ts'
 import { docker, type Engine } from './docker.ts'
 import { dir, get, set, log, Problem } from './store.ts'
 import { policies } from './folders.ts'
 import { update } from './update.ts'
-import { notify } from './notify.ts'
+import { notify, updateNotice } from './notify.ts'
 
 type Handoff = { helper: string; token: string; c: Container; automatic: boolean }
 const active = () => get<Handoff | null>('selfHandoff', null)
-type Outcome = { success: boolean; detail: string }
+type Outcome = { success: boolean; automatic: boolean; detail: string }
 const result = () => get<Outcome | null>('selfResult', null)
 
 // Run the trusted, currently installed code. The helper has no network and
@@ -42,7 +42,7 @@ export async function selfUpdate(
     !target.Config.Healthcheck
   )
     throw new Problem('Neues DockOttr-Image konnte nicht bestätigt werden.')
-  if (target.Id === c.imageId) return
+  if (target.Id === c.imageId) return false
   if (!permitted()) throw new Problem('Selbstupdate durch aktuelle Regeln gestoppt.')
   const token = randomUUID()
   const { Id: helper } = await api.create('dockottr-helper-' + token, {
@@ -82,6 +82,7 @@ export async function selfUpdate(
   const outcome = result()
   set('selfResult', null)
   if (!outcome?.success) throw new Problem(outcome?.detail || 'Selbstupdate fehlgeschlagen.')
+  return true
 }
 async function alive(api: Engine, id: string) {
   try {
@@ -106,8 +107,11 @@ export async function awaitHandoff(api: Engine) {
   const outcome = result()
   if (outcome) {
     set('selfResult', null)
-    log(outcome.success ? 'success' : 'error', outcome.detail)
-    void notify(outcome.detail)
+    const notice = updateNotice(outcome.automatic, outcome.success, outcome.detail)
+    const kind =
+      outcome.automatic == null ? (outcome.success ? 'updated' : 'updateFailed') : notice.event
+    log(outcome.success ? 'success' : 'error', outcome.detail, kind)
+    void notify(notice)
   }
 }
 async function runHelper() {
@@ -122,13 +126,16 @@ async function runHelper() {
         const config = policies([c])
         return (
           active()?.token === job.token &&
-          !restriction(config, c.name, c.state, job.automatic) &&
-          (!job.automatic || autoEnabled(config, c))
+          (job.automatic ? autoStillAllowed(config, c) : !restriction(config, c.name, c.state, false))
         )
       },
       true,
     )
-    set('selfResult', { success: true, detail: c.name + ' · DockOttr erfolgreich aktualisiert.' })
+    set('selfResult', {
+      success: true,
+      automatic: job.automatic,
+      detail: c.name + ' · DockOttr erfolgreich aktualisiert.',
+    })
   } catch (error) {
     const checks = get<Record<string, { failed?: string; detail: string }>>('checks', {})
     const detail =
@@ -139,7 +146,7 @@ async function runHelper() {
       checks[c.name].detail = detail
       set('checks', checks)
     }
-    set('selfResult', { success: false, detail })
+    set('selfResult', { success: false, automatic: job.automatic, detail })
   } finally {
     set('selfHandoff', null)
   }
