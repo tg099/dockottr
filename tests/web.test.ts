@@ -44,7 +44,11 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
     })
   const cookie = (r: Response) => r.headers.get('set-cookie')!.split(';')[0]
   assert.equal((await request('state')).status, 401)
-  const creds = { name: 'root', password: 'a long test password' }
+  const creds = { name: 'root', password: 'abcdefgh' }
+  const tooShort = 'abcdefg'
+  const invalid = await request('setup', { ...creds, password: tooShort })
+  assert.equal(invalid.status, 400)
+  assert.match(((await invalid.json()) as { error: string }).error, /mindestens 8 Zeichen/)
   const responses = await Promise.all([request('setup', creds), request('setup', creds)])
   assert.deepEqual(responses.map((r) => r.status).sort(), [200, 403])
   const admin = cookie(responses.find((r) => r.ok)!)
@@ -58,6 +62,7 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   assert.equal((await post('settings', updated)).status, 409)
   assert.equal((await state()).settings.defaults.minutes, 15)
   const viewer = { ...creds, name: 'reader', role: 'viewer' }
+  assert.equal((await post('users', { ...viewer, password: tooShort })).status, 400)
   assert.equal((await post('users', viewer)).status, 200)
   const viewerCookie = cookie(await request('login', viewer))
   assert.equal((await request('settings', updated, viewerCookie)).status, 403)
@@ -79,10 +84,12 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
     [],
   )
   assert.equal((await post('users/' + initial.users[0].id, { remove: true })).status, 400)
-  assert.equal(
-    (await post('password', { current: creds.password, password: 'a new test password' })).status,
-    200,
-  )
+  const viewerId = (await state()).users.find((user) => user.name === viewer.name)!.id
+  assert.equal((await post('users/' + viewerId, { password: tooShort })).status, 400)
+  assert.equal((await post('users/' + viewerId, { password: 'reset123' })).status, 200)
+  assert.equal((await post('password', { current: creds.password, password: tooShort })).status, 400)
+  assert.equal((await post('password', { current: creds.password, password: 'changed8' })).status, 200)
   assert.equal((await request('state', undefined, admin)).status, 401)
   assert.equal((await request('login', creds)).status, 401)
+  assert.equal((await request('login', { ...creds, password: 'changed8' })).status, 200)
 })

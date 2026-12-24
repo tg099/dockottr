@@ -8,7 +8,7 @@ DockOttr prüft die Images eines Docker-Hosts und zeigt verfügbare Updates auf 
 
 1. Starte das private Image `ghcr.io/tg099/dockottr:latest` auf einem Linux-Host mit AMD64 und Docker Engine API 1.47. Der Dienst lauscht intern auf HTTP-Port 8080. Binde den Docker-Socket und ein für UID 1000 beschreibbares Verzeichnis unter `/data` ein.
 2. Verbinde den Reverse Proxy mit demselben Docker-Netz und leite HTTPS an `http://dockottr:8080` weiter. In diesem Beispiel heißt der Container `dockottr`. Es ist kein Host-Port nötig.
-3. Lege beim ersten Aufruf ein Administratorkonto mit mindestens zwölf Zeichen im Passwort an. Der erste erfolgreiche Abschluss schließt die Registrierung. Weitere Konten mit Lesezugriff oder Administratorrechten legst du unter **Benutzer** an.
+3. Lege beim ersten Aufruf ein Administratorkonto mit mindestens acht Zeichen im Passwort an. Der erste erfolgreiche Abschluss schließt die Registrierung. Weitere Konten mit Lesezugriff oder Administratorrechten legst du unter **Benutzer** an.
 4. Überprüfe den ersten Scan und konfiguriere unter **Prüfregeln** die gewünschten Ausnahmen. Unter **Benachrichtigungen** kannst du Discord, ntfy, Gotify und Telegram verbinden und jede Verbindung einzeln testen.
 
 ### Beispiel für Docker Compose

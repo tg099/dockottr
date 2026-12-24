@@ -36,7 +36,14 @@ import {
   siTraefikproxy,
   siNginx,
 } from 'simple-icons'
-import type { Snapshot, User, Rule, Container, PublicChannel } from '../shared.ts'
+import {
+  minPasswordLength,
+  type Snapshot,
+  type User,
+  type Rule,
+  type Container,
+  type PublicChannel,
+} from '../shared.ts'
 export type Editor =
   | { kind: 'rule'; rule: Rule | 'default' }
   | { kind: 'update' | 'details'; c: Container }
@@ -252,9 +259,9 @@ export function Password({
           name={name}
           type={show ? 'text' : 'password'}
           required={!optional}
-          minLength={current ? 1 : 12}
+          minLength={current ? 1 : minPasswordLength}
           maxLength={256}
-          placeholder={current ? 'Passwort eingeben' : 'Mindestens 12 Zeichen'}
+          placeholder={current ? 'Passwort eingeben' : `Mindestens ${minPasswordLength} Zeichen`}
           autoComplete={current ? 'current-password' : 'new-password'}
         />
         <button

@@ -1,3 +1,5 @@
+export const minPasswordLength = 8
+
 export type Policy = { minutes: number; auto: boolean }
 export type Rule = Policy & {
   id: string

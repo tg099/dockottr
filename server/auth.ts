@@ -1,7 +1,7 @@
 import { randomBytes, createHash, timingSafeEqual, scrypt } from 'node:crypto'
 import { Router, type Response } from 'express'
 import { z } from 'zod'
-import type { User } from '../shared.ts'
+import { minPasswordLength, type User } from '../shared.ts'
 import { Problem, db, log } from './store.ts'
 import { BlockList, isIPv4 } from 'node:net'
 import { lookup } from 'node:dns/promises'
@@ -26,7 +26,10 @@ export async function allowed(address: string, forwarded?: string) {
   return isIPv4(ip) && network.check(ip)
 }
 
-const password = z.string().min(12, 'Bitte mindestens 12 Zeichen für das Passwort verwenden.').max(256)
+const password = z
+  .string()
+  .min(minPasswordLength, `Bitte mindestens ${minPasswordLength} Zeichen für das Passwort verwenden.`)
+  .max(256)
 const identity = z.object({
   name: z
     .string()
