@@ -1,4 +1,4 @@
-import { set, get, Problem, log } from './store.ts'
+import { set, db, Problem, log } from './store.ts'
 import type { Inspect, Engine, Config } from './docker.ts'
 import type { Container } from '../shared.ts'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -64,7 +64,19 @@ export function replacement(old: Inspect, base: Config) {
   return { ...config, HostConfig: host, NetworkingConfig: { EndpointsConfig: endpoints } }
 }
 export type Journal = { name: string; id: string; running: boolean; backup: string; created?: string }
-export const journal = () => get<Journal | null>('update', null)
+// Older versions used a single 'update' key. Keep it readable across upgrades.
+export function journals(): Journal[] {
+  return db
+    .prepare("SELECT value FROM kv WHERE (key='update' OR key LIKE 'update:%') AND value!='null'")
+    .all()
+    .map((row) => JSON.parse(String(row.value)) as Journal)
+}
+function clearJournal(job: Journal) {
+  db.prepare("DELETE FROM kv WHERE key=? OR (key='update' AND json_extract(value,'$.id')=?)").run(
+    'update:' + job.id,
+    job.id,
+  )
+}
 function stoppedByUs(original: Inspect, job: Journal) {
   return original.Name === '/' + job.backup || original.Name === '/' + job.name
 }
@@ -73,7 +85,7 @@ export async function recover(api: Engine, job: Journal) {
   const original = all.find((c) => c.Id === job.id)
   if (!original) {
     if (job.created && all.some((c) => c.Id === job.created && c.Names.includes('/' + job.name))) {
-      set('update', null)
+      clearJournal(job)
       return
     }
     throw new Problem('Ursprünglicher Container fehlt. Bitte Docker prüfen.')
@@ -88,7 +100,7 @@ export async function recover(api: Engine, job: Journal) {
   }
   if (old.Name !== '/' + job.name) await api.rename(old.Id, job.name)
   if (job.running && !old.State.Running) await api.start(old.Id)
-  set('update', null)
+  clearJournal(job)
   log('info', job.name + ' · Ursprünglichen Container wiederhergestellt.')
 }
 async function verifyStart(api: Engine, id: string) {
@@ -111,7 +123,12 @@ async function verifyStart(api: Engine, id: string) {
   throw new Problem('Zeitüberschreitung der Startprüfung.')
 }
 export async function update(api: Engine, c: Container, stillAllowed: () => boolean, prePulled = false) {
-  if (c.status !== 'available' || c.blocked || !c.digest || journal())
+  if (
+    c.status !== 'available' ||
+    c.blocked ||
+    !c.digest ||
+    journals().some((job) => job.name === c.name || job.id === c.id)
+  )
     throw new Problem(c.blocked || 'Update ist derzeit nicht möglich.')
   const old = await api.inspect(c.id)
   if (
@@ -141,13 +158,15 @@ export async function update(api: Engine, c: Container, stillAllowed: () => bool
     name: c.name,
     backup: c.name + '.dockottr-backup-' + c.id.slice(0, 10),
   }
-  set('update', job)
+  if (journals().some((pending) => pending.name === job.name || pending.id === job.id))
+    throw new Problem('Update läuft bereits.', 409)
+  set('update:' + job.id, job)
   try {
     if (job.running) await api.stop(old.Id)
     await api.rename(old.Id, job.backup)
     const created = await api.create(c.name, config)
     job.created = created.Id
-    set('update', job)
+    set('update:' + job.id, job)
     const result = await api.inspect(created.Id)
     if (
       result.Image !== fresh.Id ||
@@ -167,13 +186,15 @@ export async function update(api: Engine, c: Container, stillAllowed: () => bool
       await verifyStart(api, created.Id)
     }
     await api.remove(old.Id)
-    set('update', null)
+    clearJournal(job)
   } catch (error) {
     try {
       await recover(api, job)
     } catch {
       throw new Problem(
-        'Wiederherstellung prüfen. Sicherungsname ' + job.backup + '. Weitere Updates gesperrt.',
+        'Wiederherstellung prüfen. Sicherungsname ' +
+          job.backup +
+          '. Updates für diesen Container gesperrt.',
       )
     }
     throw error

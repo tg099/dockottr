@@ -59,6 +59,8 @@ app.get('/api/state', (_, res) => {
     containers: monitor.effective(),
     busy: monitor.busy,
     installing: monitor.installing,
+    checking: monitor.checking,
+    restarting: monitor.restarting,
     offline: monitor.offline,
     events: events(),
     users: canEdit ? users() : [],
@@ -99,27 +101,25 @@ app.post('/api/settings', (req, res) => {
 const containerId = z.string().regex(/^[a-f0-9]{64}$/)
 app.post('/api/check', (req, res) => {
   const { id } = z.object({ id: containerId.optional() }).parse(req.body)
-  if (monitor.busy) throw new Problem('Eine Aktion läuft bereits.', 409)
+  if (monitor.checking || monitor.restarting)
+    throw new Problem('Eine Prüfung oder ein Neustart läuft bereits.', 409)
+  if (id && monitor.effective().some((c) => c.id === id && c.updatePhase))
+    throw new Problem('Dieser Container wird gerade aktualisiert.', 409)
   monitor.run('manual', id).catch((e) => {
     if (!monitor.offline) log('error', e instanceof Problem ? e.message : 'Prüfung fehlgeschlagen.')
   })
   res.status(202).json({ ok: true })
 })
+const updateTarget = z.object({ id: containerId, digest: z.string().regex(/^sha256:[a-f0-9]{64}$/) })
 app.post('/api/update', (req, res) => {
-  const { id, digest } = z
-    .object({ id: containerId, digest: z.string().regex(/^sha256:[a-f0-9]{64}$/) })
-    .parse(req.body)
-  if (monitor.busy) throw new Problem('Eine Aktion läuft bereits.', 409)
-  const c = monitor.effective().find((c) => c.id === id)
-  if (c?.status !== 'available' || c.digest !== digest || c.blocked)
-    throw new Problem(c?.blocked || 'Bitte den Container neu prüfen.')
-  log('info', c.name + ' · Update angefordert von ' + res.locals.user.name)
-  monitor
-    .run('update', id, digest)
-    .catch((e) =>
-      log('error', c.name + ' · ' + (e instanceof Problem ? e.message : 'Update fehlgeschlagen.')),
-    )
-  res.status(202).json({ ok: true })
+  const target = updateTarget.parse(req.body)
+  const result = monitor.requestUpdates([target], res.locals.user.name)
+  res.status(202).json({ ok: true, ...result })
+})
+app.post('/api/update-all', (req, res) => {
+  const { targets } = z.object({ targets: z.array(updateTarget).min(1).max(2000) }).parse(req.body)
+  const result = monitor.requestUpdates(targets, res.locals.user.name)
+  res.status(202).json({ ok: true, ...result })
 })
 app.post('/api/channels', (req, res) => {
   const c = { ...channelSchema.parse(req.body), id: randomUUID() }

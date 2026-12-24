@@ -121,7 +121,7 @@ async function runHelper() {
         const config = settings()
         return (
           active()?.token === job.token &&
-          !restriction(config, c.name, c.state) &&
+          !restriction(config, c.name, c.state, job.automatic) &&
           (!job.automatic || autoEnabled(config, c))
         )
       },

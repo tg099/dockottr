@@ -66,6 +66,10 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   assert.equal((await post('users', viewer)).status, 200)
   const viewerCookie = cookie(await request('login', viewer))
   assert.equal((await request('settings', updated, viewerCookie)).status, 403)
+  const batch = { targets: [{ id: 'a'.repeat(64), digest: 'sha256:' + 'b'.repeat(64) }] }
+  assert.equal((await request('update-all', batch, viewerCookie)).status, 403)
+  assert.equal((await post('update-all', { targets: [] })).status, 400)
+  assert.equal((await post('update-all', batch)).status, 409)
   assert.equal(
     (
       await post('channels', {

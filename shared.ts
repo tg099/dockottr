@@ -30,12 +30,16 @@ export function matchingRule(settings: Settings, name: string) {
     if (rule) return rule
   }
 }
-export function restriction(settings: Settings, name: string, state: string) {
+export function restriction(settings: Settings, name: string, state: string, automatic: boolean) {
   const rule = matchingRule(settings, name)
   if (rule?.updates === 'blocked')
     return 'Updates sind durch die Prüfregel gesperrt. Die Prüfung bleibt unabhängig davon möglich.'
-  if (state !== 'running' && (settings.runningOnly !== false || rule?.updates === 'running'))
-    return 'Nur laufende Container dürfen aktualisiert werden.'
+  if (
+    automatic &&
+    state !== 'running' &&
+    (settings.runningOnly !== false || rule?.updates === 'running')
+  )
+    return 'Auto-Updates sind auf laufende Container beschränkt.'
   return ''
 }
 export function resolve(settings: Settings, name: string) {
@@ -68,6 +72,9 @@ export type Check = {
   digest: string
   detail: string
 }
+export const parallelUpdates = 3
+export type UpdatePhase = 'queued' | 'checking' | 'installing'
+export type UpdateTarget = { id: string; digest: string }
 export type Container = Check &
   ReturnType<typeof resolve> & {
     id: string
@@ -78,6 +85,8 @@ export type Container = Check &
     blocked: string
     self?: boolean
     technicalBlock?: string
+    updatePhase?: UpdatePhase
+    autoPaused?: boolean
     local: string
   }
 export type EventItem = {
@@ -92,6 +101,8 @@ export type Snapshot = {
   events: EventItem[]
   busy: string
   installing: boolean
+  checking: boolean
+  restarting: boolean
   offline: boolean
   channels: PublicChannel[]
   users: User[]

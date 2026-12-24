@@ -1,4 +1,5 @@
 import { test, after } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -180,38 +181,119 @@ test('manual checks never upgrade, only opted-in scheduled checks may install', 
   assert.equal(checked, 0)
   monitor.history.nextcloud.time = 0
   await monitor.run('scheduled')
+  await until(() => !monitor.busy)
   assert.equal(checked, 1)
-  await assert.rejects(monitor.run('update', id, old))
+  assert.throws(() => monitor.requestUpdates([{ id, digest: old }], 'tester'))
 })
 
-test('running-only and per-container exclusions block manual and automatic installs before pull', async () => {
+async function until(ready: () => boolean) {
+  for (let n = 0; n < 100; n++) {
+    if (ready()) return
+    await wait(5)
+  }
+  assert.fail('Expected job state was never reached')
+}
+test('only automation observes running-only, explicit blocks apply in both modes', async () => {
   const group = rule('match', 'cloud', true)
   const individual = { ...rule('container', 'nextcloud'), updates: 'blocked' as const }
   const config = { ...defaults, rules: [group, individual] }
-  assert.ok(restriction(config, 'nextcloud', 'running'))
-  assert.ok(restriction(config, 'nextcloud-db', 'exited'))
-  assert.equal(restriction(config, 'nextcloud-db', 'running'), '')
-  assert.equal(restriction({ ...config, runningOnly: false }, 'nextcloud-db', 'exited'), '')
-  assert.ok(
-    restriction(
-      { ...config, runningOnly: false, rules: [{ ...group, updates: 'running' }] },
-      'nextcloud-db',
-      'created',
-    ),
-  )
-  assert.equal(resolve(config, 'nextcloud').auto, false)
   set('settings', config)
   const monitor = new Monitor()
   for (const automatic of [true, false]) {
+    assert.ok(restriction(config, 'nextcloud', 'running', automatic))
     await assert.rejects(
       monitor.install({ name: 'nextcloud', state: 'running' } as Container, automatic),
       /gesperrt/,
     )
-    await assert.rejects(
-      monitor.install({ name: 'cloud', state: 'exited' } as Container, automatic),
-      /gesperrt/,
-    )
+    assert.equal(restriction(config, 'nextcloud-db', 'running', automatic), '')
+    for (const state of ['exited', 'created']) {
+      assert.equal(!!restriction(config, 'nextcloud-db', state, automatic), automatic)
+      assert.equal(
+        !!restriction(
+          { ...config, runningOnly: false, rules: [{ ...group, updates: 'running' }] },
+          'nextcloud-db',
+          state,
+          automatic,
+        ),
+        automatic,
+      )
+    }
   }
+  assert.equal(restriction({ ...config, runningOnly: false }, 'nextcloud-db', 'exited', true), '')
+  assert.equal(resolve(config, 'nextcloud').auto, false)
+  await assert.rejects(
+    monitor.install({ name: 'cloud', state: 'exited' } as Container, true),
+    /gesperrt/,
+  )
+})
+
+test('overlapping single and batch updates reserve distinct names, skip locks, respect limits and run self last', async () => {
+  const locked = { ...rule('container', 'c5'), updates: 'blocked' as const }
+  set('settings', { ...defaults, rules: [rule('match', 'c', true), locked] })
+  const digest = 'sha256:' + 'f'.repeat(64)
+  const old = 'sha256:' + 'a'.repeat(64)
+  const rows = Array.from({ length: 7 }, (_, i) => ({
+    Id: String(i).repeat(64),
+    ImageID: old,
+    Names: ['/c' + i],
+    Image: 'docker/test' + i,
+    State: i === 0 ? 'exited' : 'running',
+    HostConfig: { NetworkMode: 'bridge' },
+  }))
+  const monitor = new Monitor({
+    ...docker,
+    list: async () => rows,
+    image: async () => ({
+      Id: old,
+      Config: { Hostname: '', Image: 'example' },
+      RepoDigests: ['repo@' + old],
+      Os: 'linux',
+      Architecture: 'amd64',
+    }),
+    distribution: async () => ({ Descriptor: { digest } }),
+  })
+  await monitor.run('manual')
+  monitor.containers[6].self = true
+  const targets = rows.map((c) => ({ id: c.Id, digest }))
+  const pending = new Map<string, () => void>()
+  const started: string[] = []
+  monitor.install = async (c, automatic) => {
+    assert.equal(automatic, false)
+    started.push(c.name)
+    await new Promise<void>((resolve) => pending.set(c.name, resolve))
+    pending.delete(c.name)
+    if (c.name === 'c1') throw new Error('test failure')
+  }
+  const request = (...indices: number[]) =>
+    monitor.requestUpdates(
+      indices.map((i) => targets[i]),
+      'tester',
+    )
+  assert.equal(monitor.effective()[0].blocked, '')
+  assert.ok(monitor.effective()[0].autoPaused)
+  assert.equal(request(0).accepted, 1)
+  await until(() => started.length === 1)
+  assert.equal(request(1).accepted, 1)
+  await until(() => started.length === 2)
+  assert.throws(() => request(1), /bereits/)
+  assert.throws(() => request(5), /gesperrt/)
+  assert.deepEqual(request(0, 1, 6, 2, 2, 3, 4, 5), { accepted: 4, skipped: 4 })
+  await until(() => started.length === 3)
+  assert.deepEqual(started, ['c0', 'c1', 'c2'])
+  assert.equal(monitor.effective().filter((c) => c.updatePhase === 'queued').length, 3)
+  pending.get('c1')!()
+  await until(() => started.length === 4)
+  assert.equal(started[3], 'c3')
+  set('settings', { ...defaults, rules: [locked, { ...locked, name: 'c4' }] })
+  for (const done of pending.values()) done()
+  await until(() => pending.has('c6'))
+  assert.equal(pending.size, 1)
+  assert.equal(monitor.restarting, true)
+  assert.throws(() => request(0))
+  pending.get('c6')!()
+  await until(() => !monitor.busy)
+  assert.deepEqual(started, ['c0', 'c1', 'c2', 'c3', 'c6'])
+  assert.equal(monitor.installing, false)
 })
 
 test('self-update requires an explicit container rule for unattended installs', () => {

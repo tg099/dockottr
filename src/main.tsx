@@ -27,7 +27,7 @@ import {
   type Editor,
   useApp,
 } from './ui.tsx'
-import { Details, Overview } from './overview.tsx'
+import { Details, Overview, UpdateAll } from './overview.tsx'
 import { RuleEditor, Rules } from './rules.tsx'
 import { HistoryView, Notifications, UserView, UserEditor, ChannelEditor } from './admin.tsx'
 import { Otter } from './otter.tsx'
@@ -62,6 +62,8 @@ function Login({ setup, ready }: { setup: boolean; ready: () => Promise<void> })
 function EditorView({ editor }: { editor: Editor }) {
   const { run } = useApp()
   switch (editor.kind) {
+    case 'update-all':
+      return <UpdateAll targets={editor.targets} />
     case 'details':
     case 'update':
       return <Details c={editor.c} update={editor.kind === 'update'} />
@@ -180,8 +182,14 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
     document.title = current[1] + ' · DockOttr'
   }, [current])
   async function run(path: string, body: unknown, success?: string) {
-    await api(path, body)
-    if (success) tell({ message: success })
+    const result = await api<{ accepted?: number; skipped?: number }>(path, body)
+    if (path === 'update-all')
+      tell({
+        message:
+          (result.accepted === 1 ? '1 Update gestartet' : result.accepted + ' Updates angefordert') +
+          (result.skipped ? ' · ' + result.skipped + ' übersprungen' : ''),
+      })
+    else if (success) tell({ message: success })
     await refresh()
   }
   useEffect(() => {

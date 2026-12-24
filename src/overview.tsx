@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { Otter } from './otter.tsx'
 import {
   ArrowUpCircle,
+  Download,
+  LoaderCircle,
+  ListOrdered,
   Clock3,
   Layers3,
   ChevronRight,
@@ -21,7 +24,7 @@ import {
   LockKeyhole,
   Zap,
 } from 'lucide-react'
-import type { Container } from '../shared.ts'
+import { parallelUpdates, type Container } from '../shared.ts'
 import { useApp, formatTime, interval, ruleLabel, Mark, newRule, Form, Modal } from './ui.tsx'
 
 const statuses = {
@@ -41,6 +44,19 @@ const states: Record<string, string> = {
   removing: 'Wird entfernt',
 }
 function Status({ c }: { c: Container }) {
+  if (c.updatePhase) {
+    const waiting = c.updatePhase === 'queued'
+    return (
+      <span className={'badge ' + (waiting ? 'neutral' : 'blue')}>
+        {waiting ? <ListOrdered /> : <LoaderCircle className="spin" />}
+        {
+          { queued: 'Vorgemerkt', checking: 'Prüfe Image', installing: 'Wird aktualisiert' }[
+            c.updatePhase
+          ]
+        }
+      </span>
+    )
+  }
   const [label, color, Icon] = statuses[c.status]
   return (
     <span title={c.detail || label} className={'badge ' + color}>
@@ -64,6 +80,8 @@ export function Overview() {
   const [extra, setExtra] = useState('')
   const [sort, setSort] = useState('status')
   const [show, setShow] = useState(false)
+  const targets = all.filter((c) => c.status === 'available' && !c.blocked && !c.updatePhase)
+  const noCheck = data.checking || data.restarting || data.offline
   const running = all.filter((c) => c.state === 'running').length
   const latest = Math.max(0, ...all.map((c) => c.time))
   const items = all.filter(
@@ -89,20 +107,33 @@ export function Overview() {
   if (sort === 'time') items.sort((a, b) => b.time - a.time)
   return (
     <>
-      <header className="page-title">
+      <header className="page-title overview-title">
         <div>
           <h1>Updateübersicht</h1>
-          <p>{busy || (!latest ? 'Noch keine Prüfung' : <>Letzte Prüfung · {formatTime(latest)}</>)}</p>
+          <p role="status">
+            {busy || (!latest ? 'Noch keine Prüfung' : <>Letzte Prüfung · {formatTime(latest)}</>)}
+          </p>
         </div>
         {admin && (
-          <button
-            className="primary"
-            disabled={!!busy || data.offline}
-            onClick={() => run('check', {}).catch(fail)}
-          >
-            <RefreshCw className={busy ? 'spin' : ''} />
-            {data.installing ? 'Update läuft' : busy ? 'Prüfe …' : 'Jetzt prüfen'}
-          </button>
+          <div className="overview-actions">
+            <button
+              className="secondary"
+              disabled={noCheck}
+              onClick={() => run('check', {}).catch(fail)}
+            >
+              <RefreshCw className={data.checking ? 'spin' : ''} />
+              {data.checking ? 'Prüfe …' : 'Jetzt prüfen'}
+            </button>
+            <button
+              className="primary"
+              disabled={!targets.length || data.restarting || data.offline}
+              onClick={() => open({ kind: 'update-all', targets })}
+            >
+              <Download />
+              Alle aktualisieren
+              {targets.length > 0 && <span className="update-count">{targets.length}</span>}
+            </button>
+          </div>
         )}
       </header>
       <div className="metrics">
@@ -261,7 +292,13 @@ export function Overview() {
                   {interval(c.minutes)}
                 </span>
                 <small>
-                  {c.blocked ? 'Gesperrt · ' : c.auto ? 'Auto · ' : ''}
+                  {c.blocked
+                    ? 'Gesperrt · '
+                    : c.autoPaused
+                      ? 'Auto pausiert · '
+                      : c.auto
+                        ? 'Auto · '
+                        : ''}
                   {ruleLabel(source)}
                 </small>
               </div>
@@ -276,7 +313,7 @@ export function Overview() {
                         className="icon update"
                         aria-label={'Aktualisieren · ' + c.name}
                         title="Aktualisieren"
-                        disabled={!!busy}
+                        disabled={!!c.updatePhase || data.restarting || data.offline}
                         onClick={() => open({ kind: 'update', c })}
                       >
                         <ArrowUpFromLine />
@@ -284,7 +321,7 @@ export function Overview() {
                     ) : (
                       <button
                         className="icon"
-                        disabled={!!busy}
+                        disabled={!!c.updatePhase || noCheck}
                         aria-label={'Prüfen · ' + c.name}
                         title="Jetzt prüfen"
                         onClick={() => run('check', { id: c.id }).catch(fail)}
@@ -348,6 +385,8 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
   const { data, open, admin, run, fail } = useApp()
   const source = data.settings.rules.find((r) => r.id === c.source)
   const running = c.state === 'running'
+  const live = data.containers.find((row) => row.id === c.id)
+  const unavailable = !live || data.restarting || data.offline || !!live.updatePhase
   const allowed = admin && !c.blocked && c.status === 'available'
   const next = c.time + c.minutes * 60000
   return (
@@ -360,7 +399,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
         </div>
       </div>
       <div className="inline">
-        <Status c={c} />
+        <Status c={live || c} />
         <span className="inline">
           {running ? <PlayCircle /> : <PauseCircle />}
           {states[c.state] || c.state}
@@ -401,7 +440,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
                   : new Date(next).toLocaleString('de-DE')}
             </dd>
             <dt>Auto-Update</dt>
-            <dd>{c.auto && !c.blocked ? 'Aktiv' : 'Aus'}</dd>
+            <dd>{c.autoPaused ? 'Pausiert bis zum Start' : c.auto && !c.blocked ? 'Aktiv' : 'Aus'}</dd>
           </>
         )}
         {c.local && (
@@ -454,7 +493,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
           {allowed && (
             <button
               className="primary"
-              disabled={!!data.busy}
+              disabled={unavailable}
               onClick={() => open({ kind: 'update', c })}
             >
               Aktualisieren
@@ -463,7 +502,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
           {admin && (
             <button
               className={allowed ? 'secondary' : 'primary'}
-              disabled={!!data.busy}
+              disabled={unavailable || data.checking}
               onClick={() => {
                 run('check', { id: c.id }).catch(fail)
                 open(null)
@@ -474,6 +513,58 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
           )}
         </footer>
       )}
+    </Modal>
+  )
+}
+
+export function UpdateAll({ targets }: { targets: Container[] }) {
+  const { run } = useApp()
+  const stopped = targets.filter((c) => c.state !== 'running').length
+  const ordered = targets.toSorted((a, b) => Number(!!a.self) - Number(!!b.self))
+  return (
+    <Modal title="Alle aktualisieren?">
+      <Form
+        label="Alle aktualisieren"
+        submit={() => run('update-all', { targets: ordered.map(({ id, digest }) => ({ id, digest })) })}
+      >
+        <p>
+          {targets.length === 1
+            ? 'Ein Update ist freigegeben.'
+            : targets.length + ' Updates sind freigegeben.'}{' '}
+          Die Liste enthält auch ausgeblendete Container.
+          {targets.length > 1 &&
+            ' Bis zu ' + Math.min(targets.length, parallelUpdates) + ' Updates laufen gleichzeitig.'}
+        </p>
+        <ul className="batch-list">
+          {ordered.map((c) => (
+            <li key={c.id}>
+              <Mark name={c.image} />
+              <span className="grow">
+                <strong>{c.name}</strong>
+                <small>
+                  {c.self
+                    ? 'Selbstupdate zuletzt'
+                    : c.state === 'running'
+                      ? 'Kurzer Neustart'
+                      : 'Bleibt gestoppt'}
+                </small>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="notice batch-notice">
+          {stopped > 0 && (
+            <span>
+              {stopped === 1
+                ? 'Ein Container bleibt gestoppt.'
+                : stopped + ' Container bleiben gestoppt.'}{' '}
+            </span>
+          )}
+          Sichere wichtige Daten vorher.
+          {stopped < targets.length && ' Laufende Dienste können kurz ausfallen.'}
+          {targets.some((c) => c.self) && ' Beim Selbstupdate ist DockOttr kurz nicht erreichbar.'}
+        </p>
+      </Form>
     </Modal>
   )
 }

@@ -85,9 +85,9 @@ export function Rules() {
           <CirclePlay />
         </span>
         <span className="grow">
-          Nur laufende Container aktualisieren
+          Auto-Updates nur für laufende Container
           <small>
-            Gilt für manuelle und automatische Updates. Gestoppte Container werden weiter geprüft.
+            Gestoppte Container kannst du weiterhin manuell aktualisieren. Sie bleiben dabei gestoppt.
           </small>
         </span>
         <input
@@ -145,7 +145,7 @@ export function Rules() {
                 {r.updates === 'running' && (
                   <span className="badge neutral">
                     <CirclePlay />
-                    Nur laufend
+                    Auto nur im Betrieb
                   </span>
                 )}
                 {r.auto && (
@@ -379,10 +379,10 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
               >
                 <option value="allowed">
                   {settings.runningOnly
-                    ? 'Standard · Nur laufende Container'
-                    : 'Standard · Alle Container'}
+                    ? 'Standard · Auto nur im Betrieb'
+                    : 'Standard · Auto auch gestoppt'}
                 </option>
-                <option value="running">Immer nur laufende Container</option>
+                <option value="running">Auto nur im Betrieb</option>
                 <option value="blocked">Updates deaktivieren</option>
               </select>
             </label>

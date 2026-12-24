@@ -1691,3 +1691,78 @@ footer .secondary {
     width: 44px;
   }
 }
+.overview-title > div:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.overview-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.overview-actions .secondary {
+  min-height: 44px;
+}
+.update-count {
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 750;
+  background: #ffffff30;
+  border-radius: 6px;
+}
+.batch-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: min(37dvh, 350px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.batch-list li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 14px;
+}
+.batch-list li + li {
+  border-top: 1px solid var(--line);
+}
+.batch-list .mark {
+  width: 35px;
+  height: 35px;
+}
+.batch-notice {
+  display: block;
+}
+@media (max-width: 760px) {
+  .overview-title {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .overview-actions .primary,
+  .overview-actions .secondary {
+    flex: 1;
+    min-height: 44px;
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  .overview-actions .primary {
+    flex: 1.35;
+  }
+}
+@media (max-width: 390px) {
+  .overview-actions {
+    gap: 7px;
+  }
+  .overview-actions .primary,
+  .overview-actions .secondary {
+    gap: 5px;
+    font-size: 12px;
+    padding: 0 7px;
+  }
+  .overview-actions .primary svg {
+    display: none;
+  }
+}

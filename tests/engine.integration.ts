@@ -12,15 +12,16 @@ test(
     const dir = mkdtempSync(tmpdir() + '/dockottr-engine-')
     process.env.DATA_DIR = dir
     const { docker } = await import('../server/docker.ts')
-    const { update, journal } = await import('../server/update.ts')
+    const { update, journals } = await import('../server/update.ts')
     const run = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
     const name = 'dockottr-test'
     const image = 'alpine:3.22'
     const old = 'alpine:3.21'
+    const stopped = ['dockottr-one', 'dockottr-two']
     run('network', 'create', name)
     t.after(() => {
       try {
-        run('rm', '-f', name)
+        run('rm', '-f', name, ...stopped)
         run('network', 'rm', name)
       } finally {
         rmSync(dir, { recursive: true, force: true })
@@ -89,8 +90,59 @@ test(
         assert.equal(result.Config.Labels?.test, 'yes')
         assert.ok(result.NetworkSettings.Networks[name].Aliases?.includes('testing'))
       }
-      assert.equal(journal(), null)
+      assert.deepEqual(journals(), [])
       run('rm', '-f', name)
     }
+    // Hold both replacements between rename and create so the journals must
+    // coexist. Fail one and verify the other keeps its new image, still stopped.
+    run('tag', old, image)
+    const pair = await Promise.all(
+      stopped.map(async (name) => {
+        const id = run('create', '--name', name, '--network', 'dockottr-test', image, 'sleep', '30')
+        const original = await docker.inspect(id)
+        return {
+          id,
+          name,
+          image,
+          digest,
+          blocked: '',
+          state: 'created',
+          status: 'available',
+          imageId: original.Image,
+        } as Container
+      }),
+    )
+    await docker.pull(image)
+    const gate = Promise.withResolvers<void>()
+    let ready = 0
+    const engine = {
+      ...docker,
+      create: async (name: string, config: object) => {
+        if (++ready === 2) {
+          assert.equal(journals().length, 2)
+          gate.resolve()
+        }
+        await gate.promise
+        if (name === stopped[0]) throw Error('forced create failure')
+        return docker.create(name, config)
+      },
+    }
+    const timeout = setTimeout(
+      () => gate.reject(new Error('Both replacements did not reach create')),
+      15000,
+    )
+    const results = await Promise.allSettled(pair.map((c) => update(engine, c, () => true, true)))
+    clearTimeout(timeout)
+    assert.deepEqual(
+      results.map((r) => r.status),
+      ['rejected', 'fulfilled'],
+    )
+    const restored = await docker.inspect(stopped[0])
+    const replaced = await docker.inspect(stopped[1])
+    assert.equal(restored.Id, pair[0].id)
+    assert.notEqual(replaced.Image, pair[1].imageId)
+    assert.equal(restored.State.Running, false)
+    assert.equal(replaced.State.Running, false)
+    assert.deepEqual(journals(), [])
   },
 )

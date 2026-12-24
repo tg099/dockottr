@@ -45,6 +45,7 @@ import {
   type PublicChannel,
 } from '../shared.ts'
 export type Editor =
+  | { kind: 'update-all'; targets: Container[] }
   | { kind: 'rule'; rule: Rule | 'default' }
   | { kind: 'update' | 'details'; c: Container }
   | { kind: 'user'; user?: User }

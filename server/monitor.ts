@@ -1,9 +1,18 @@
 import { docker, blocked, pinned, isSelf, type Engine } from './docker.ts'
 import { log, set, get, settings, Problem } from './store.ts'
 import { notify } from './notify.ts'
-import { update, journal, recover } from './update.ts'
+import { update, journals, recover } from './update.ts'
 import { selfUpdate, awaitHandoff } from './self.ts'
-import { resolve, restriction, autoEnabled, type Container, type Check } from '../shared.ts'
+import {
+  resolve,
+  restriction,
+  autoEnabled,
+  parallelUpdates,
+  type UpdatePhase,
+  type UpdateTarget,
+  type Container,
+  type Check,
+} from '../shared.ts'
 
 const empty: Check = { status: 'pending', time: 0, detail: '', digest: '' }
 type RecordEntry = Check & { key: string; local: string; lastNotified?: string; failed?: string }
@@ -14,9 +23,32 @@ export function message(e: unknown) {
   return e instanceof Problem ? e.message : 'Unerwarteter Fehler. Bitte Protokoll prüfen.'
 }
 
+type Job = { c: Container; automatic: boolean; phase: UpdatePhase }
 export class Monitor {
-  busy = ''
-  installing = false
+  private scan = ''
+  private recovery = ''
+  private jobs = new Map<string, Job>()
+  get checking() {
+    return !!this.scan
+  }
+  get restarting() {
+    return !!this.recovery || [...this.jobs.values()].some((j) => j.c.self && j.phase !== 'queued')
+  }
+  get installing() {
+    return !!this.recovery || this.jobs.size > 0
+  }
+  get busy() {
+    if (this.recovery) return this.recovery
+    const active = [...this.jobs.values()].filter((j) => j.phase !== 'queued')
+    const waiting = this.jobs.size - active.length
+    const status =
+      active.length === 1
+        ? 'Aktualisiere ' + active[0].c.name
+        : active.length > 1
+          ? active.length + ' Updates laufen'
+          : this.scan
+    return waiting ? status + ' · ' + waiting + ' vorgemerkt' : status
+  }
   offline = true
   containers: Container[] = []
   history = get<Record<string, RecordEntry>>('checks', {})
@@ -26,16 +58,31 @@ export class Monitor {
   }
   effective() {
     const config = settings()
-    return this.containers.map((c) => ({
-      ...c,
-      ...resolve(config, c.name),
-      auto: autoEnabled(config, c),
-      technicalBlock: c.blocked,
-      blocked: c.blocked || restriction(config, c.name, c.state),
-    }))
+    const pending = journals()
+    return this.containers.map((c) => {
+      const job = this.jobs.get(c.name)
+      const auto = autoEnabled(config, c)
+      const unresolved = !job && pending.some((j) => j.name === c.name || j.id === c.id)
+      return {
+        ...c,
+        ...resolve(config, c.name),
+        auto,
+        technicalBlock: c.blocked,
+        updatePhase: job?.phase,
+        autoPaused: auto && !!restriction(config, c.name, c.state, true),
+        blocked:
+          c.blocked ||
+          restriction(config, c.name, c.state, false) ||
+          (unresolved ? 'Wiederherstellung für diesen Container prüfen.' : ''),
+      }
+    })
   }
   async discover() {
-    const all = await this.api.list()
+    this.containers = await this.readContainers()
+    this.offline = false
+  }
+  private async readContainers(name?: string) {
+    const all = (await this.api.list()).filter((c) => !name || c.Names[0] === '/' + name)
     // Docker may only display the image ID after its local tag has moved.
     for (const c of all) {
       if (c.Image === c.ImageID) {
@@ -44,7 +91,7 @@ export class Monitor {
       }
     }
     const config = settings()
-    this.containers = all
+    return all
       .filter((c) => c.Labels?.['io.dockottr.helper'] !== 'true')
       .filter((c) => !c.Names[0].match(/\.dockottr-backup-[a-f0-9]{10}$/))
       .map((c) => {
@@ -69,7 +116,6 @@ export class Monitor {
         }
       })
       .sort((a, b) => a.name.localeCompare(b.name, 'de'))
-    this.offline = false
   }
   async check(c: Container, registry: Map<string, ReturnType<Engine['distribution']>>) {
     const key = c.imageId + ' ' + c.image
@@ -122,17 +168,91 @@ export class Monitor {
     if (notice) log(result.status === 'error' ? 'error' : 'info', notice)
     return notice
   }
+
+  // Reserve every name synchronously before starting asynchronous work. A name
+  // stays reserved when Docker swaps the container ID during replacement.
+  requestUpdates(targets: UpdateTarget[], user: string) {
+    if (this.restarting || this.offline) throw new Problem('Docker ist gerade nicht verfügbar.', 409)
+    const available = new Map(this.effective().map((c) => [c.id, c]))
+    const accepted: Container[] = []
+    for (const { id, digest } of targets) {
+      const c = available.get(id)
+      if (!c || c.status !== 'available' || c.digest !== digest || c.blocked || c.updatePhase) {
+        if (targets.length === 1)
+          throw new Problem(
+            c?.updatePhase
+              ? 'Dieser Container wird bereits aktualisiert.'
+              : c?.blocked || 'Bitte den Container neu prüfen.',
+            409,
+          )
+        continue
+      }
+      available.delete(id)
+      accepted.push(c)
+    }
+    if (!accepted.length)
+      throw new Problem('Keine der ausgewählten Aktualisierungen ist noch verfügbar.', 409)
+    for (const c of accepted) {
+      log('info', c.name + ' · Update angefordert von ' + user)
+      this.jobs.set(c.name, { c, automatic: false, phase: 'queued' })
+    }
+    this.pump()
+    return { accepted: accepted.length, skipped: targets.length - accepted.length }
+  }
+  private pump() {
+    if (this.checking || this.restarting) return
+    const all = [...this.jobs.values()]
+    const active = all.filter((j) => j.phase !== 'queued')
+    let slots = parallelUpdates - active.length
+    // Keep scheduled updates sequential. Manual requests can use free slots.
+    let automatic = active.some((j) => j.automatic)
+    for (const job of all) {
+      if (!slots) break
+      if (job.phase !== 'queued' || job.c.self || (job.automatic && automatic)) continue
+      this.startJob(job)
+      if (job.automatic) automatic = true
+      slots--
+    }
+    if (all.length === 1 && all[0].c.self && all[0].phase === 'queued') this.startJob(all[0])
+  }
+  private startJob(job: Job) {
+    job.phase = 'checking'
+    void this.processJob(job)
+      .catch((e) => log('error', job.c.name + ' · ' + message(e)))
+      .finally(() => {
+        this.jobs.delete(job.c.name)
+        this.pump()
+      })
+  }
+  private async processJob(job: Job) {
+    const { c, automatic } = job
+    const digest = c.digest
+    const original = this.containers.find((row) => row.id === c.id)
+    if (!original) throw new Problem('Container nicht mehr vorhanden.')
+    // A queued tag may have moved. Never install a different digest from the
+    // one approved in the confirmation dialog.
+    const notice = await this.check(original, new Map())
+    set('checks', this.history)
+    if (notice) await notify(notice)
+    if (original.status !== 'available' || original.digest !== digest)
+      throw new Problem('Prüfergebnis geändert. Bitte nochmals kontrollieren.', 409)
+    const config = settings()
+    if (restriction(config, c.name, c.state, automatic) || (automatic && !autoEnabled(config, c)))
+      throw new Problem('Update ist durch die aktuellen Regeln gesperrt.', 403)
+    job.phase = 'installing'
+    await this.install(c, automatic)
+  }
   async install(c: Container, automatic: boolean) {
-    this.installing = true
-    this.busy = 'Aktualisiere ' + c.name
     const permitted = () => {
       const current = settings()
-      return !restriction(current, c.name, c.state) && (!automatic || autoEnabled(current, c))
+      return !restriction(current, c.name, c.state, automatic) && (!automatic || autoEnabled(current, c))
     }
     if (!permitted()) throw new Problem('Update ist durch die aktuellen Regeln gesperrt.', 403)
+    let installed = false
     try {
       if (c.self) await selfUpdate(this.api, c, automatic, permitted)
       else await update(this.api, c, permitted)
+      installed = true
       const text = c.name + ' · ' + (automatic ? 'Automatisch aktualisiert' : 'Manuell aktualisiert')
       log('success', text)
       await notify(text)
@@ -143,46 +263,57 @@ export class Monitor {
       const text = c.name + ' · Update fehlgeschlagen. ' + message(e)
       log('error', text)
       await notify(text)
-      throw e
-    } finally {
-      await this.discover()
     }
-    const refreshed = this.containers.find((row) => row.name === c.name)
-    if (refreshed) await this.check(refreshed, new Map())
+    // Other jobs can be between rename and create. Only replace our own row.
+    const [refreshed] = await this.readContainers(c.name)
+    if (refreshed && installed) await this.check(refreshed, new Map())
+    const index = this.containers.findIndex((row) => row.id === c.id)
+    if (index >= 0) {
+      if (refreshed) this.containers[index] = refreshed
+      else this.containers.splice(index, 1)
+    }
     set('checks', this.history)
   }
-  async run(mode: 'scheduled' | 'manual' | 'update', id?: string, digest?: string) {
-    if (this.busy) throw new Problem('Eine Aktion läuft bereits.', 409)
-    this.installing = mode === 'update'
-    this.busy = 'Lese Container'
+  async run(mode: 'scheduled' | 'manual', id?: string) {
+    if (
+      this.checking ||
+      this.restarting ||
+      this.containers.some((c) => c.id === id && this.jobs.has(c.name))
+    )
+      throw new Problem('Prüfung für diesen Container derzeit nicht möglich.', 409)
+    this.scan = 'Lese Container'
     try {
-      try {
-        await this.discover()
-      } catch (e) {
-        if (
-          !this.offline ||
-          (!this.containers.length && get('lastDockerError', 0) < Date.now() - 3600000)
-        ) {
-          log('error', message(e))
-          set('lastDockerError', Date.now())
+      if (!this.jobs.size) {
+        try {
+          await this.discover()
+        } catch (e) {
+          if (
+            !this.offline ||
+            (!this.containers.length && get('lastDockerError', 0) < Date.now() - 3600000)
+          ) {
+            log('error', message(e))
+            set('lastDockerError', Date.now())
+          }
+          this.offline = true
+          throw e
         }
-        this.offline = true
-        throw e
       }
-      const list = this.containers.filter((c) => (id ? c.id === id : mode !== 'scheduled' || due(c)))
+      const list = this.containers.filter(
+        (c) => !this.jobs.has(c.name) && (id ? c.id === id : mode !== 'scheduled' || due(c)),
+      )
       if (id && !list.length) throw new Problem('Container nicht gefunden.', 404)
       if (!list.length) return
       const registry = new Map<string, ReturnType<Engine['distribution']>>()
       let index = 0,
         finished = 0
       const notices: string[] = []
-      this.busy = 'Prüfe 0 von ' + list.length
+      this.scan = 'Prüfe 0 von ' + list.length
       const worker = async () => {
         while (index < list.length) {
           const c = list[index++]
           const notice = await this.check(c, registry)
           if (notice) notices.push(notice)
-          this.busy = 'Prüfe ' + ++finished + ' von ' + list.length
+          this.scan = 'Prüfe ' + ++finished + ' von ' + list.length
         }
       }
       await Promise.all(Array.from({ length: 3 }, worker))
@@ -200,53 +331,45 @@ export class Monitor {
           ' Fehler',
       )
       if (notices.length) await notify(notices.join('\n'))
-      if (mode === 'update') {
-        if (!id || list[0].status !== 'available' || list[0].digest !== digest)
-          throw new Problem('Prüfergebnis geändert. Bitte nochmals kontrollieren.', 409)
-        await this.install(list[0], false)
-      }
       if (mode === 'scheduled') {
-        for (const c of list.toSorted((a, b) => Number(!!a.self) - Number(!!b.self))) {
+        const config = settings()
+        const pending = journals()
+        for (const c of list) {
           if (
             c.auto &&
             c.status === 'available' &&
             !c.blocked &&
-            !restriction(settings(), c.name, c.state) &&
+            !this.jobs.has(c.name) &&
+            !pending.some((j) => j.name === c.name) &&
+            !restriction(config, c.name, c.state, true) &&
             this.history[c.name].failed !== c.digest &&
-            !journal() &&
-            autoEnabled(settings(), c)
+            autoEnabled(config, c)
           ) {
-            try {
-              await this.install(c, true)
-            } catch {
-              /* Failure is recorded and the digest stays locked. */
-            }
+            this.jobs.set(c.name, { c: { ...c }, automatic: true, phase: 'queued' })
           }
         }
       }
     } finally {
-      this.busy = ''
-      this.installing = false
+      this.scan = ''
+      this.pump()
     }
   }
   async start() {
-    this.installing = true
-    this.busy = 'Prüfe Selbstupdate'
+    this.recovery = 'Prüfe Selbstupdate'
     await awaitHandoff(this.api)
-    this.installing = false
     this.history = get<Record<string, RecordEntry>>('checks', {})
-    this.busy = ''
-    const pending = journal()
-    if (pending) {
-      this.busy = 'Prüfe unterbrochenes Update'
+    this.recovery = 'Prüfe unterbrochene Updates'
+    for (const pending of journals()) {
       try {
         await recover(this.api, pending)
       } catch {
-        log('error', 'Unterbrochenes Update prüfen · ' + pending.backup + '. Weitere Updates gesperrt.')
-      } finally {
-        this.busy = ''
+        log(
+          'error',
+          'Unterbrochenes Update prüfen · ' + pending.backup + '. Dieser Container bleibt gesperrt.',
+        )
       }
     }
+    this.recovery = ''
     const tick = () => {
       if (!this.busy) this.run('scheduled').catch(() => {})
     }
