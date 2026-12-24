@@ -201,6 +201,48 @@ const marks: Record<string, typeof siDocker> = {
   traefik: siTraefikproxy,
   nginx: siNginx,
 }
+// Transparent logos sometimes assume a white (or dark) surface. Sample a
+// small preview so the tile can supply that surface without tinting the logo.
+function iconTone(img: HTMLImageElement) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 16
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  ctx.drawImage(img, 0, 0, 16, 16)
+  const pixels = ctx.getImageData(0, 0, 16, 16).data
+  let visible = 0,
+    dark = 0,
+    light = 0
+  for (let i = 0; i < pixels.length; i += 4) {
+    const alpha = pixels[i + 3] / 255
+    const luma = 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2]
+    visible += alpha
+    if (luma < 90) dark += alpha
+    if (luma > 194) light += alpha
+  }
+  if (visible > 230) return
+  if (dark > visible * 0.6) return 'dark'
+  if (light > visible * 0.6) return 'light'
+}
+export function ContainerMark({ container }: { container?: Container }) {
+  const [failed, setFailed] = useState('')
+  const [tone, setTone] = useState<string>()
+  if (!container) return null
+  const { icon, image } = container
+  if (!icon || failed === icon) return <Mark name={image} />
+  return (
+    <span className="mark container-icon" data-tone={tone}>
+      <img
+        src={icon}
+        alt=""
+        decoding="async"
+        loading="lazy"
+        onError={() => setFailed(icon)}
+        onLoad={(e) => setTone(iconTone(e.currentTarget))}
+      />
+    </span>
+  )
+}
 export function Mark({ name }: { name: string }) {
   const key = Object.keys(marks).find((k) => name.toLowerCase().includes(k))
   const icon = key ? marks[key] : siDocker

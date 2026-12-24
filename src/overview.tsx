@@ -31,7 +31,7 @@ import {
   formatTime,
   interval,
   ruleLabel,
-  Mark,
+  ContainerMark,
   newRule,
   Form,
   Modal,
@@ -321,7 +321,7 @@ export function Overview() {
             <div key={c.id} className="row item">
               <button className="identity" onClick={detail}>
                 <span className="symbol">
-                  <Mark name={c.image} />
+                  <ContainerMark container={c} />
                   <i className={'dot ' + (active ? '' : 'off')} title={states[c.state]} />
                 </span>
                 <span className="names">
@@ -445,7 +445,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
   return (
     <Modal title={update ? 'Update installieren' : 'Containerdetails'}>
       <div className="summary">
-        <Mark name={c.image} />
+        <ContainerMark container={live || c} />
         <div>
           <h3>{c.name}</h3>
           <small>{c.image}</small>
@@ -600,7 +600,7 @@ export function UpdateAll({ targets }: { targets: Container[] }) {
         <ul className="batch-list">
           {ordered.map((c) => (
             <li key={c.id}>
-              <Mark name={c.image} />
+              <ContainerMark container={c} />
               <span className="grow">
                 <strong>{c.name}</strong>
                 <small>

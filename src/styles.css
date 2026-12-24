@@ -691,6 +691,22 @@ footer {
   width: 32px;
   height: 32px;
 }
+.mark.container-icon {
+  overflow: hidden;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.container-icon img {
+  width: 84%;
+  height: 84%;
+  object-fit: contain;
+  border-radius: 17%;
+}
+.mark.container-icon[data-tone='dark'] {
+  background: light-dark(var(--soft), #d4dfeb);
+}
+.mark.container-icon[data-tone='light'] {
+  background: light-dark(#2d415c, var(--soft));
+}
 .symbol .dot {
   position: absolute;
   right: -2px;
@@ -1807,12 +1823,37 @@ footer .secondary {
   list-style: none;
 }
 .folder-members li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   background: var(--bg);
   color: var(--muted);
   font-size: 12px;
   border-radius: 6px;
   padding: 4px 8px;
   max-width: 100%;
+}
+.folder-members .mark,
+.picker .mark {
+  width: 21px;
+  height: 21px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+}
+.folder-members .mark {
+  width: 17px;
+  height: 17px;
+}
+:is(.folder-members, .picker) .mark :is(img, svg) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.folder-members li span,
+.picker label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .folder-filter {
   display: flex;

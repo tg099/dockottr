@@ -44,6 +44,18 @@ Die optionale Einstellung `SETUP_CIDR` beschränkt ausschließlich die Ersteinri
 
 Für private GHCR-Images lässt sich ein einzelner Docker-Registry-Eintrag als schreibgeschützte JSON-Datei einbinden. Setze `GHCR_AUTH_FILE` auf den Dateipfad im Container. Die Datei enthält nur das Objekt aus `.auths["ghcr.io"]` mit dem Schlüssel `auth`. Nutze einen Zugang mit Leserechten und erneuere die Datei beim Tokenwechsel. Sichere die SQLite-Datenbank und die Datei vertraulich. Passwörter werden mit scrypt gehasht, Dienst-Tokens und Webhooks müssen für die Zustellung aus der Datenbank lesbar sein.
 
+## Container-Symbole
+
+Für die Originalbilder aus Unraid binde den lokalen Icon-Cache schreibgeschützt ein. In Compose ergänzt du unter `volumes` diesen Eintrag.
+
+```yaml
+      - /var/lib/docker/unraid/images:/run/unraid-icons:ro
+```
+
+DockOttr sucht dort nach `<Containername>-icon.png`. Mit `UNRAID_ICONS_DIR` kannst du einen anderen Pfad im Container wählen. Fehlt das Bild, kannst du ein eigenes PNG unter `/data/icons/<Containername>.png` hinterlegen. Änderungen erkennt DockOttr beim nächsten Einlesen der Container. Ohne passende Datei oder bei Ladefehlern erscheint ein mitgeliefertes Symbol.
+
+Die Bilder sind nur nach der Anmeldung abrufbar. Unterstützt werden PNG, JPEG und WebP bis 2 MiB pro Datei. DockOttr ermittelt das Format anhand des Dateiinhalts, da Unraid auch andere Formate mit der Endung `.png` speichert. Externe URLs aus Docker-Labels werden nicht aufgerufen.
+
 ## Unraid und FolderView2
 
 Unter **Prüfregeln → Unraid-Ordner** zeigt DockOttr die Ordner und ihre aktuellen Mitglieder an. Über **+ Regel** wählst du ein Prüfintervall, erlaubst automatische Updates oder sperrst Updates für den Ordner. Auch in der Übersicht kannst du nach einem Ordner filtern und seine Regel öffnen. Der globale Knopf **Alle aktualisieren** umfasst weiterhin alle freigegebenen Container.

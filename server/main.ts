@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { auth, admin } from './auth.ts'
 import { Monitor } from './monitor.ts'
 import { readFolders } from './folders.ts'
+import { readIcon } from './icons.ts'
 import { settings, channels, events, users, log, set, Problem } from './store.ts'
 import { notification, channelSchema, send } from './notify.ts'
 import type { Snapshot } from '../shared.ts'
@@ -57,6 +58,12 @@ app.use(
   express.json({ limit: '512kb' }),
   auth,
 )
+app.get('/api/icons/:id', (req, res) => {
+  const container = monitor.containers.find((c) => c.id === req.params.id)
+  const icon = container && readIcon(container.name)
+  if (!icon) return res.status(404).end()
+  res.vary('Cookie').set('Cache-Control', 'private, max-age=3600').type(icon.type).send(icon.bytes)
+})
 app.get('/api/state', (_, res) => {
   const canEdit = res.locals.user.role === 'admin'
   const folderView = readFolders(monitor.containers)

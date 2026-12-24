@@ -4,6 +4,7 @@ import { notify } from './notify.ts'
 import { update, journals, recover } from './update.ts'
 import { selfUpdate, awaitHandoff } from './self.ts'
 import { policies, readFolders } from './folders.ts'
+import { iconUrl } from './icons.ts'
 import {
   resolve,
   withFolders,
@@ -106,6 +107,7 @@ export class Monitor {
         id: c.Id,
         name,
         folderLabel,
+        icon: iconUrl(c.Id, name),
         image: c.Image,
         imageId: c.ImageID,
         state: c.State,

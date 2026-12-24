@@ -102,6 +102,7 @@ export type Container = Check &
     id: string
     name: string
     folderLabel?: string
+    icon?: string
     image: string
     imageId: string
     state: string

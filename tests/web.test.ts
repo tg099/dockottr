@@ -2,14 +2,35 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
+import { createServer as createEngine } from 'node:http'
 import type { Snapshot } from '../shared.ts'
 
 test('first-admin race, sessions, viewer isolation, settings and channel secrets', async (t) => {
   const dir = mkdtempSync(tmpdir() + '/dockottr-web-')
+  const socket = dir + '/engine.sock'
+  const image = 'sha256:' + 'b'.repeat(64)
+  const item = {
+    Id: 'f'.repeat(64),
+    ImageID: image,
+    Image: 'example/test@' + image,
+    Names: ['/example'],
+    State: 'running',
+    HostConfig: { NetworkMode: 'bridge' },
+    Labels: { 'net.unraid.docker.icon': 'https://example.invalid/never-fetch' },
+  }
+  const engine = createEngine((req, res) => {
+    if (!req.url?.includes('/containers/json?')) res.writeHead(404)
+    res.end(JSON.stringify([item]))
+  }).listen(socket)
+  await once(engine, 'listening')
+  const icon = readFileSync('public/otter.webp')
+  mkdirSync(dir + '/cache')
+  writeFileSync(dir + '/cache/example-icon.png', icon)
+  writeFileSync(dir + '/cache/unused-icon.png', icon)
   const server = createServer().listen(0, '127.0.0.1')
   await once(server, 'listening')
   const { port } = server.address() as { port: number }
@@ -19,7 +40,8 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
       ...process.env,
       PORT: String(port),
       HOST: '127.0.0.1',
-      DOCKER_SOCKET: dir + '/missing.sock',
+      DOCKER_SOCKET: socket,
+      UNRAID_ICONS_DIR: dir + '/cache',
       DATA_DIR: dir,
       SETUP_CIDR: '',
     },
@@ -29,6 +51,7 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
       proc.kill()
       await once(proc, 'exit')
     }
+    engine.close()
     rmSync(dir, { recursive: true, force: true })
   })
   await Promise.race([
@@ -57,6 +80,15 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   const post = (path: string, data: unknown) => request(path, data, admin)
   const state = async () => (await (await request('state', undefined, admin)).json()) as Snapshot
   const initial = await state()
+  const path = initial.containers[0].icon!.slice('/api/'.length)
+  assert.ok(path.startsWith('icons/' + item.Id + '?v='))
+  assert.ok(!JSON.stringify(initial).includes('never-fetch'))
+  assert.equal((await request(path)).status, 401)
+  assert.equal((await request('icons/unused', undefined, admin)).status, 404)
+  const fetched = await request(path, undefined, admin)
+  assert.equal(fetched.headers.get('content-type'), 'image/webp')
+  assert.match(fetched.headers.get('cache-control')!, /private/)
+  assert.deepEqual(Buffer.from(await fetched.arrayBuffer()), icon)
   const old = JSON.stringify(initial.settings)
   const updated = { previous: old, defaults: { minutes: 15, auto: false }, rules: [] }
   assert.equal((await post('settings', updated)).status, 200)
@@ -103,6 +135,7 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   assert.equal((await post('users', { ...viewer, password: tooShort })).status, 400)
   assert.equal((await post('users', viewer)).status, 200)
   const viewerCookie = cookie(await request('login', viewer))
+  assert.equal((await request(path, undefined, viewerCookie)).status, 200)
   assert.equal((await request('settings', updated, viewerCookie)).status, 403)
   const batch = { targets: [{ id: 'a'.repeat(64), digest: 'sha256:' + 'b'.repeat(64) }] }
   assert.equal((await request('update-all', batch, viewerCookie)).status, 403)

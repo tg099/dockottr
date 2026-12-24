@@ -18,7 +18,7 @@ import {
   Folders,
 } from 'lucide-react'
 import { applies, resolve, withFolders, type Rule, type Settings } from '../shared.ts'
-import { useApp, interval, Modal, Form, newRule, folderRule } from './ui.tsx'
+import { useApp, interval, Modal, Form, newRule, folderRule, ContainerMark } from './ui.tsx'
 
 const kinds = [
   ['container', 'Container', Box],
@@ -43,11 +43,16 @@ function useSave() {
     run('settings', { ...settings, previous: JSON.stringify(data.settings) }, 'Prüfregeln gespeichert.')
 }
 function Members({ names }: { names: string[] }) {
+  const { data } = useApp()
+  const containers = new Map(data.containers.map((c) => [c.name, c]))
   if (!names.length) return <p>Keine passenden Container.</p>
   return (
     <ul className="folder-members">
       {names.map((name) => (
-        <li key={name}>{name}</li>
+        <li key={name}>
+          <ContainerMark container={containers.get(name)} />
+          <span>{name}</span>
+        </li>
       ))}
     </ul>
   )
@@ -261,6 +266,9 @@ export function Rules() {
             )}
             {list.map((r, i) => (
               <div className="listrow" key={r.id}>
+                {kind === 'container' && (
+                  <ContainerMark container={containers.find((c) => c.name === r.name)} />
+                )}
                 <div className="grow">
                   <h3>{kind === 'match' ? 'Enthält „' + r.name + '“' : r.name}</h3>
                   <p>
@@ -393,6 +401,7 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
   const patch = (p: Partial<Rule>) => setRule({ ...r, ...p })
   const [query, search] = useState('')
   const all = Array.from(new Set([...data.containers.map((c) => c.name), ...r.members]))
+  const byName = new Map(data.containers.map((c) => [c.name, c]))
   const candidate = { ...r, name: r.name.trim(), members: r.kind === 'group' ? r.members : [] }
   const updated = isDefault
     ? { ...settings, defaults: { minutes: r.minutes, auto: false } }
@@ -511,7 +520,8 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
                             })
                           }
                         />
-                        {name}
+                        <ContainerMark container={byName.get(name)} />
+                        <span>{name}</span>
                       </label>
                     ))}
                 </div>
