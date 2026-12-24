@@ -22,7 +22,7 @@ export function get<T>(key: string, fallback: T): T {
 export function set(key: string, value: unknown) {
   db.prepare('INSERT OR REPLACE INTO kv VALUES(?,?)').run(key, JSON.stringify(value))
 }
-export const settings = () => get<Settings>('settings', defaults)
+export const settings = () => ({ ...defaults, ...get<Settings>('settings', defaults) })
 export const channels = () => get<Channel[]>('channels', [])
 export const users = () => db.prepare('SELECT id,name,role FROM users ORDER BY id').all() as User[]
 export const events = () =>

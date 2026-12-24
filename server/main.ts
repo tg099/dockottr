@@ -19,11 +19,13 @@ const policy = z.object({
 const label = z.string().trim().min(1).max(255)
 const rules = z.object({
   defaults: policy,
+  runningOnly: z.boolean().default(true),
   rules: z
     .array(
       policy.extend({
         kind: z.enum(['container', 'match', 'group']),
         name: label,
+        updates: z.enum(['allowed', 'running', 'blocked']).default('allowed'),
         id: z.uuid(),
         members: z.array(label).max(2000),
       }),
@@ -80,6 +82,8 @@ app.post('/api/settings', (req, res) => {
     if (ids.has(r.id) || keys.has(key)) throw new Problem('Diese Regel existiert bereits.')
     if (r.kind === 'group' && !r.members.length)
       throw new Problem('Bitte mindestens einen Container auswählen.')
+    if (r.auto && r.updates === 'blocked')
+      throw new Problem('Die Updatesperre schließt automatische Updates aus.')
     if (r.auto && !r.minutes) throw new Problem('Automatische Updates brauchen ein Prüfintervall.')
     ids.add(r.id)
     keys.add(key)
@@ -105,7 +109,7 @@ app.post('/api/update', (req, res) => {
     .object({ id: containerId, digest: z.string().regex(/^sha256:[a-f0-9]{64}$/) })
     .parse(req.body)
   if (monitor.busy) throw new Problem('Eine Aktion läuft bereits.', 409)
-  const c = monitor.containers.find((c) => c.id === id)
+  const c = monitor.effective().find((c) => c.id === id)
   if (c?.status !== 'available' || c.digest !== digest || c.blocked)
     throw new Problem(c?.blocked || 'Bitte den Container neu prüfen.')
   log('info', c.name + ' · Update angefordert von ' + res.locals.user.name)

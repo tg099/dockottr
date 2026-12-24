@@ -2,7 +2,7 @@ import { docker, blocked, pinned, type Engine } from './docker.ts'
 import { log, set, get, settings, Problem } from './store.ts'
 import { notify } from './notify.ts'
 import { update, journal, recover } from './update.ts'
-import { resolve, type Container, type Check } from '../shared.ts'
+import { resolve, restriction, type Container, type Check } from '../shared.ts'
 
 const empty: Check = { status: 'pending', time: 0, detail: '', digest: '' }
 type RecordEntry = Check & { key: string; local: string; lastNotified?: string; failed?: string }
@@ -24,7 +24,12 @@ export class Monitor {
   }
   effective() {
     const config = settings()
-    return this.containers.map((c) => ({ ...c, ...resolve(config, c.name) }))
+    return this.containers.map((c) => ({
+      ...c,
+      ...resolve(config, c.name),
+      technicalBlock: c.blocked,
+      blocked: c.blocked || restriction(config, c.name, c.state),
+    }))
   }
   async discover() {
     const all = await this.api.list()
@@ -114,7 +119,11 @@ export class Monitor {
   }
   async install(c: Container, automatic: boolean) {
     this.busy = 'Aktualisiere ' + c.name
-    const permitted = () => !automatic || resolve(settings(), c.name).auto
+    const permitted = () => {
+      const current = settings()
+      return !restriction(current, c.name, c.state) && (!automatic || resolve(current, c.name).auto)
+    }
+    if (!permitted()) throw new Problem('Update ist durch die aktuellen Regeln gesperrt.', 403)
     try {
       await update(this.api, c, permitted)
       const text = c.name + ' · ' + (automatic ? 'Automatisch aktualisiert' : 'Manuell aktualisiert')
@@ -194,6 +203,7 @@ export class Monitor {
             c.auto &&
             c.status === 'available' &&
             !c.blocked &&
+            !restriction(settings(), c.name, c.state) &&
             this.history[c.name].failed !== c.digest &&
             !journal() &&
             resolve(settings(), c.name).auto

@@ -17,6 +17,8 @@ import {
   Timer,
   History,
   X,
+  LockKeyhole,
+  Zap,
 } from 'lucide-react'
 import type { Container } from '../shared.ts'
 import { useApp, formatTime, interval, ruleLabel, Mark, newRule, Form, Modal } from './ui.tsx'
@@ -73,12 +75,14 @@ export function Overview() {
           : extra === 'stopped'
             ? c.state !== 'running'
             : extra === 'auto'
-              ? c.auto
-              : extra === 'manual'
-                ? !c.minutes
-                : extra === 'fixed'
-                  ? c.status === 'fixed'
-                  : settings.rules.find((r) => r.id === extra)?.members.includes(c.name))),
+              ? c.auto && !c.blocked
+              : extra === 'blocked'
+                ? !!c.blocked
+                : extra === 'manual'
+                  ? !c.minutes
+                  : extra === 'fixed'
+                    ? c.status === 'fixed'
+                    : settings.rules.find((r) => r.id === extra)?.members.includes(c.name))),
   )
   if (sort === 'status') items.sort((a, b) => order[a.status] - order[b.status])
   if (sort === 'time') items.sort((a, b) => b.time - a.time)
@@ -174,6 +178,7 @@ export function Overview() {
                 <option value="running">Aktiv</option>
                 <option value="stopped">Inaktiv</option>
                 <option value="auto">Auto-Update</option>
+                <option value="blocked">Updates gesperrt</option>
                 <option value="manual">Nur manuell</option>
                 <option value="fixed">Fixiertes Image</option>
                 {settings.rules
@@ -233,13 +238,19 @@ export function Overview() {
               <button className="status" onClick={detail}>
                 <Status c={c} />
               </button>
-              <div className="interval">
+              <div className="interval" title={c.blocked || ruleLabel(source)}>
                 <span>
-                  <Clock3 />
+                  {c.blocked ? (
+                    <LockKeyhole aria-label="Updates gesperrt" />
+                  ) : c.auto ? (
+                    <Zap aria-label="Auto-Update" />
+                  ) : (
+                    <Clock3 />
+                  )}
                   {interval(c.minutes)}
                 </span>
                 <small>
-                  {c.auto ? 'Auto · ' : ''}
+                  {c.blocked ? 'Gesperrt · ' : c.auto ? 'Auto · ' : ''}
                   {ruleLabel(source)}
                 </small>
               </div>
@@ -432,9 +443,9 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
               Aktualisieren
             </button>
           )}
-          {!allowed && admin && (
+          {admin && (
             <button
-              className="primary"
+              className={allowed ? 'secondary' : 'primary'}
               disabled={!!data.busy}
               onClick={() => {
                 run('check', { id: c.id }).catch(fail)

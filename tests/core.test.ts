@@ -2,7 +2,7 @@ import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { resolve, defaults, type Container, type Rule, type Channel } from '../shared.ts'
+import { resolve, restriction, defaults, type Container, type Rule, type Channel } from '../shared.ts'
 import type { Inspect } from '../server/docker.ts'
 
 const dir = mkdtempSync(tmpdir() + '/dockottr-')
@@ -174,4 +174,34 @@ test('manual checks never upgrade, only opted-in scheduled checks may install', 
   await monitor.run('scheduled')
   assert.equal(checked, 1)
   await assert.rejects(monitor.run('update', id, old))
+})
+
+test('running-only and per-container exclusions block manual and automatic installs before pull', async () => {
+  const group = rule('match', 'cloud', true)
+  const individual = { ...rule('container', 'nextcloud'), updates: 'blocked' as const }
+  const config = { ...defaults, rules: [group, individual] }
+  assert.ok(restriction(config, 'nextcloud', 'running'))
+  assert.ok(restriction(config, 'nextcloud-db', 'exited'))
+  assert.equal(restriction(config, 'nextcloud-db', 'running'), '')
+  assert.equal(restriction({ ...config, runningOnly: false }, 'nextcloud-db', 'exited'), '')
+  assert.ok(
+    restriction(
+      { ...config, runningOnly: false, rules: [{ ...group, updates: 'running' }] },
+      'nextcloud-db',
+      'created',
+    ),
+  )
+  assert.equal(resolve(config, 'nextcloud').auto, false)
+  set('settings', config)
+  const monitor = new Monitor()
+  for (const automatic of [true, false]) {
+    await assert.rejects(
+      monitor.install({ name: 'nextcloud', state: 'running' } as Container, automatic),
+      /gesperrt/,
+    )
+    await assert.rejects(
+      monitor.install({ name: 'cloud', state: 'exited' } as Container, automatic),
+      /gesperrt/,
+    )
+  }
 })

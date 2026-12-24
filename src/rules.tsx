@@ -12,6 +12,8 @@ import {
   Info,
   Search,
   Zap,
+  LockKeyhole,
+  CirclePlay,
 } from 'lucide-react'
 import { applies, resolve, type Rule, type Settings } from '../shared.ts'
 import { useApp, interval, Modal, Form, newRule } from './ui.tsx'
@@ -78,6 +80,25 @@ export function Rules() {
           <Pencil />
         </button>
       </div>
+      <label className="panel listrow switch running">
+        <span className="metric-icon blue">
+          <CirclePlay />
+        </span>
+        <span className="grow">
+          Nur laufende Container aktualisieren
+          <small>
+            Gilt für manuelle und automatische Updates. Gestoppte Container werden weiter geprüft.
+          </small>
+        </span>
+        <input
+          type="checkbox"
+          checked={settings.runningOnly}
+          onChange={(e) => {
+            const runningOnly = e.target.checked
+            save({ ...settings, runningOnly }).catch(fail)
+          }}
+        />
+      </label>
       <p className="help">
         <Info />
         Vorrang haben einzelne Container, danach Gruppen und zuletzt Namensregeln. Innerhalb einer
@@ -115,6 +136,18 @@ export function Rules() {
                     {containers.filter((c) => applies(r, c.name)).length} Treffern aktiv
                   </p>
                 </div>
+                {r.updates === 'blocked' && (
+                  <span className="badge neutral">
+                    <LockKeyhole />
+                    Gesperrt
+                  </span>
+                )}
+                {r.updates === 'running' && (
+                  <span className="badge neutral">
+                    <CirclePlay />
+                    Nur laufend
+                  </span>
+                )}
                 {r.auto && (
                   <span className="badge blue">
                     <Zap />
@@ -233,7 +266,10 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
     ? { ...settings, defaults: { minutes: r.minutes, auto: false } }
     : replace(settings, candidate)
   const active = data.containers.filter((c) => resolve(updated, c.name).source === r.id)
-  const auto = active.filter((c) => !c.blocked)
+  const auto = active.filter(
+    (c) =>
+      !c.technicalBlock && (!(settings.runningOnly || r.updates === 'running') || c.state === 'running'),
+  )
   const title = isDefault ? 'Standardintervall' : existing ? 'Regel bearbeiten' : 'Neue Regel'
   return (
     <Modal title={title}>
@@ -328,17 +364,44 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
         />
         {!isDefault && (
           <>
-            <label className="switch">
-              <span>
-                Automatisch aktualisieren<small>Nur bei geplanten Prüfungen</small>
-              </span>
-              <input
-                type="checkbox"
-                disabled={!r.minutes}
-                checked={r.auto}
-                onChange={(e) => patch({ auto: e.target.checked })}
-              />
+            <label>
+              Updates
+              <select
+                value={r.updates || 'allowed'}
+                onChange={(e) =>
+                  patch({
+                    updates: e.target.value as Rule['updates'],
+                    auto: e.target.value === 'blocked' ? false : r.auto,
+                  })
+                }
+              >
+                <option value="allowed">
+                  {settings.runningOnly
+                    ? 'Standard · Nur laufende Container'
+                    : 'Standard · Alle Container'}
+                </option>
+                <option value="running">Immer nur laufende Container</option>
+                <option value="blocked">Updates deaktivieren</option>
+              </select>
             </label>
+            {r.updates === 'blocked' ? (
+              <small>
+                Manuelle und automatische Installationen sind gesperrt. Wähle „Nur manuell“ als
+                Prüfintervall, um auch geplante Prüfungen auszuschalten.
+              </small>
+            ) : (
+              <label className="switch">
+                <span>
+                  Automatisch aktualisieren<small>Nur bei geplanten Prüfungen</small>
+                </span>
+                <input
+                  type="checkbox"
+                  disabled={!r.minutes}
+                  checked={r.auto}
+                  onChange={(e) => patch({ auto: e.target.checked })}
+                />
+              </label>
+            )}
             {r.auto && (
               <label className="notice warning">
                 <input type="checkbox" required />

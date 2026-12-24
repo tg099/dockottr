@@ -4,9 +4,14 @@ export type Rule = Policy & {
   kind: 'container' | 'group' | 'match'
   name: string
   members: string[]
+  updates?: 'allowed' | 'running' | 'blocked'
 }
-export type Settings = { defaults: Policy; rules: Rule[] }
-export const defaults: Settings = { defaults: { minutes: 360, auto: false }, rules: [] }
+export type Settings = { defaults: Policy; rules: Rule[]; runningOnly: boolean }
+export const defaults: Settings = {
+  defaults: { minutes: 360, auto: false },
+  rules: [],
+  runningOnly: true,
+}
 export function applies(rule: Rule, name: string) {
   switch (rule.kind) {
     case 'container':
@@ -17,10 +22,24 @@ export function applies(rule: Rule, name: string) {
       return name.toLowerCase().includes(rule.name.toLowerCase())
   }
 }
-export function resolve(settings: Settings, name: string) {
+export function matchingRule(settings: Settings, name: string) {
   for (const kind of ['container', 'group', 'match']) {
     const rule = settings.rules.find((r) => r.kind === kind && applies(r, name))
-    if (rule) return { minutes: rule.minutes, auto: rule.auto, source: rule.id }
+    if (rule) return rule
+  }
+}
+export function restriction(settings: Settings, name: string, state: string) {
+  const rule = matchingRule(settings, name)
+  if (rule?.updates === 'blocked')
+    return 'Updates sind durch die Prüfregel gesperrt. Die Prüfung bleibt unabhängig davon möglich.'
+  if (state !== 'running' && (settings.runningOnly !== false || rule?.updates === 'running'))
+    return 'Nur laufende Container dürfen aktualisiert werden.'
+  return ''
+}
+export function resolve(settings: Settings, name: string) {
+  const rule = matchingRule(settings, name)
+  if (rule) {
+    return { minutes: rule.minutes, auto: rule.auto && rule.updates !== 'blocked', source: rule.id }
   }
   return { ...settings.defaults, source: '' }
 }
@@ -51,6 +70,7 @@ export type Container = Check &
     imageId: string
     state: string
     blocked: string
+    technicalBlock?: string
     local: string
   }
 export type EventItem = {

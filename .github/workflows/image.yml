@@ -21,7 +21,7 @@ jobs:
       - run: npm test
       - name: Build image
         run: |
-          docker build --pull --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+          docker build --pull --provenance=false --platform linux/amd64 --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$IMAGE:sha-$GITHUB_SHA" .
       - name: Smoke test
         run: |
@@ -37,8 +37,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:sha-$GITHUB_SHA"
+          publish_image() {
+            docker push "$1" || { sleep 8; docker push "$1"; }
+          }
+          publish_image "$IMAGE:sha-$GITHUB_SHA"
           if [[ "$GITHUB_REF" == "refs/heads/main" && "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]; then
             docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:latest"
-            docker push "$IMAGE:latest"
+            publish_image "$IMAGE:latest"
           fi

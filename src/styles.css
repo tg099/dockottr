@@ -644,10 +644,9 @@ footer {
 }
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 2.35fr) minmax(148px, 1.24fr) minmax(128px, 1.05fr) minmax(
-      104px,
-      0.88fr
-    ) 113px;
+  grid-template-columns:
+    minmax(0, 2.35fr) minmax(148px, 1.24fr) minmax(128px, 1.05fr) minmax(104px, 0.88fr)
+    113px;
   gap: 14px;
   align-items: center;
   padding: 15px 24px;
@@ -1608,5 +1607,33 @@ footer .secondary {
   * {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+.running {
+  margin-top: 14px;
+  cursor: pointer;
+}
+.running .grow {
+  font-weight: 700;
+}
+.running small {
+  font-weight: 400;
+}
+@media (max-width: 500px) {
+  .running .metric-icon {
+    display: none;
+  }
+  .running .grow {
+    font-size: 13px;
+  }
+  .running small {
+    font-size: 12px;
+  }
+  .item .interval span {
+    font-size: 11.5px;
+  }
+  .item .interval .lucide-lock-keyhole {
+    color: var(--muted);
   }
 }
