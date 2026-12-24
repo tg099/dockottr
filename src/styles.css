@@ -1766,3 +1766,63 @@ footer .secondary {
     display: none;
   }
 }
+.folder-list .toolbar small {
+  margin-top: 6px;
+}
+.folder-list .listrow {
+  align-items: flex-start;
+  padding-block: 15px;
+}
+.folder-list .acts {
+  align-self: center;
+}
+.folder-icon {
+  margin-top: 2px;
+  color: var(--accent);
+  fill: var(--teal);
+}
+.folder-list details {
+  margin-top: 4px;
+}
+.folder-list summary {
+  font-size: 12px;
+}
+@media (max-width: 470px) {
+  .segments.four {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .folder-list .listrow .grow {
+    min-width: 0;
+  }
+}
+.folder-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 145px;
+  overflow-y: auto;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.folder-members li {
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 4px 8px;
+  max-width: 100%;
+}
+.folder-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--teal);
+  color: var(--accent);
+  font-size: 13px;
+  padding: 3px clamp(10px, 2vw, 24px);
+}
+.folder-filter .icon {
+  color: inherit;
+}

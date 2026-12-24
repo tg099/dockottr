@@ -3,8 +3,10 @@ import { log, set, get, settings, Problem } from './store.ts'
 import { notify } from './notify.ts'
 import { update, journals, recover } from './update.ts'
 import { selfUpdate, awaitHandoff } from './self.ts'
+import { policies, readFolders } from './folders.ts'
 import {
   resolve,
+  withFolders,
   restriction,
   autoEnabled,
   parallelUpdates,
@@ -56,8 +58,8 @@ export class Monitor {
   constructor(api: Engine = docker) {
     this.api = api
   }
-  effective() {
-    const config = settings()
+  effective(view = readFolders(this.containers)) {
+    const config = withFolders(settings(), view)
     const pending = journals()
     return this.containers.map((c) => {
       const job = this.jobs.get(c.name)
@@ -90,32 +92,33 @@ export class Monitor {
         if (original?.Config.Image) c.Image = original.Config.Image
       }
     }
-    const config = settings()
-    return all
+    const visible = all
       .filter((c) => c.Labels?.['io.dockottr.helper'] !== 'true')
       .filter((c) => !c.Names[0].match(/\.dockottr-backup-[a-f0-9]{10}$/))
-      .map((c) => {
-        const name = c.Names[0].slice(1)
-        const key = c.ImageID + ' ' + c.Image
-        const prev = this.history[name]
-        const entry = prev?.key === key ? prev : { ...empty, local: '' }
-        return {
-          id: c.Id,
-          name,
-          image: c.Image,
-          imageId: c.ImageID,
-          state: c.State,
-          blocked: blocked(c),
-          self: isSelf(c),
-          ...resolve(config, name),
-          status: entry.status,
-          digest: entry.digest,
-          local: entry.local,
-          time: entry.time,
-          detail: entry.detail,
-        }
-      })
+      .map((c) => ({ c, name: c.Names[0].slice(1), folderLabel: c.Labels?.['folder.view2'] }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+    const config = policies(visible)
+    return visible.map(({ c, name, folderLabel }) => {
+      const key = c.ImageID + ' ' + c.Image
+      const prev = this.history[name]
+      const entry = prev?.key === key ? prev : { ...empty, local: '' }
+      return {
+        id: c.Id,
+        name,
+        folderLabel,
+        image: c.Image,
+        imageId: c.ImageID,
+        state: c.State,
+        blocked: blocked(c),
+        self: isSelf(c),
+        ...resolve(config, name),
+        status: entry.status,
+        digest: entry.digest,
+        local: entry.local,
+        time: entry.time,
+        detail: entry.detail,
+      }
+    })
   }
   async check(c: Container, registry: Map<string, ReturnType<Engine['distribution']>>) {
     const key = c.imageId + ' ' + c.image
@@ -236,7 +239,7 @@ export class Monitor {
     if (notice) await notify(notice)
     if (original.status !== 'available' || original.digest !== digest)
       throw new Problem('Prüfergebnis geändert. Bitte nochmals kontrollieren.', 409)
-    const config = settings()
+    const config = policies(this.containers)
     if (restriction(config, c.name, c.state, automatic) || (automatic && !autoEnabled(config, c)))
       throw new Problem('Update ist durch die aktuellen Regeln gesperrt.', 403)
     job.phase = 'installing'
@@ -244,7 +247,7 @@ export class Monitor {
   }
   async install(c: Container, automatic: boolean) {
     const permitted = () => {
-      const current = settings()
+      const current = policies(this.containers)
       return !restriction(current, c.name, c.state, automatic) && (!automatic || autoEnabled(current, c))
     }
     if (!permitted()) throw new Problem('Update ist durch die aktuellen Regeln gesperrt.', 403)
@@ -332,11 +335,12 @@ export class Monitor {
       )
       if (notices.length) await notify(notices.join('\n'))
       if (mode === 'scheduled') {
-        const config = settings()
+        const config = policies(this.containers)
         const pending = journals()
         for (const c of list) {
           if (
             c.auto &&
+            resolve(config, c.name).source === c.source &&
             c.status === 'available' &&
             !c.blocked &&
             !this.jobs.has(c.name) &&

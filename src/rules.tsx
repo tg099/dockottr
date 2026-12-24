@@ -14,13 +14,16 @@ import {
   Zap,
   LockKeyhole,
   CirclePlay,
+  Folder,
+  Folders,
 } from 'lucide-react'
-import { applies, resolve, type Rule, type Settings } from '../shared.ts'
-import { useApp, interval, Modal, Form, newRule } from './ui.tsx'
+import { applies, resolve, withFolders, type Rule, type Settings } from '../shared.ts'
+import { useApp, interval, Modal, Form, newRule, folderRule } from './ui.tsx'
 
 const kinds = [
   ['container', 'Container', Box],
   ['group', 'Gruppe', Layers3],
+  ['folder', 'Ordner', Folders],
   ['match', 'Namensregel', TextSearch],
 ] as const
 function replace(settings: Settings, rule: Rule, remove = false) {
@@ -38,6 +41,133 @@ function useSave() {
   const { run, data } = useApp()
   return (settings: Settings) =>
     run('settings', { ...settings, previous: JSON.stringify(data.settings) }, 'Prüfregeln gespeichert.')
+}
+function Members({ names }: { names: string[] }) {
+  if (!names.length) return <p>Keine passenden Container.</p>
+  return (
+    <ul className="folder-members">
+      {names.map((name) => (
+        <li key={name}>{name}</li>
+      ))}
+    </ul>
+  )
+}
+function FolderRules() {
+  const { data, open } = useApp()
+  const save = useSave()
+  const {
+    settings,
+    containers,
+    folderView: { folders, error },
+  } = data
+  const rules = settings.rules.filter((r) => r.kind === 'folder')
+  if (!folders.length && !rules.length && !error) return null
+  const missing = rules.filter((r) => !folders.some((f) => f.id === r.folderId))
+  const rows = [
+    ...folders.map((folder) => ({ folder, rule: rules.find((r) => r.folderId === folder.id) })),
+    ...missing.map((rule) => ({ rule, folder: undefined })),
+  ]
+  return (
+    <section className="panel rulelist folder-list">
+      <header className="toolbar">
+        <div>
+          <h2>
+            <Folders />
+            Unraid-Ordner <span className="count">{folders.length}</span>
+          </h2>
+          <small>FolderView2 bestimmt die Zuordnung. Änderungen übernimmt DockOttr automatisch.</small>
+        </div>
+      </header>
+      {error && (
+        <p className="placeholder" role="alert">
+          {error} {rules.length > 0 && 'Updates ohne eigene Container- oder Gruppenregel pausieren.'}
+        </p>
+      )}
+      {rows.map(({ folder, rule }) => {
+        const name = folder?.name ?? rule!.name
+        const active = rule ? containers.filter((c) => c.source === rule.id).length : 0
+        return (
+          <div className="listrow" key={folder?.id ?? rule!.id}>
+            <Folder className="folder-icon" />
+            <div className="grow">
+              <h3>{name}</h3>
+              {folder ? (
+                <>
+                  <details>
+                    <summary>
+                      {folder.members.length} Container{rule && ' · Regel für ' + active + ' aktiv'}
+                    </summary>
+                    <Members names={folder.members} />
+                  </details>
+                  {rule && (
+                    <small>
+                      {interval(rule.minutes)} ·{' '}
+                      {rule.updates === 'blocked'
+                        ? 'Updates gesperrt'
+                        : rule.auto
+                          ? settings.runningOnly || rule.updates === 'running'
+                            ? 'Auto nur im Betrieb'
+                            : 'Auto-Updates an'
+                          : 'Manuelle Updates'}
+                    </small>
+                  )}
+                </>
+              ) : (
+                <small>{error ? 'Zuordnung unbekannt' : 'Ordner entfernt · Regel inaktiv'}</small>
+              )}
+            </div>
+            <div className="acts">
+              {folder &&
+                (rule ? (
+                  <button
+                    className="icon"
+                    title="Bearbeiten"
+                    aria-label={'Ordnerregel bearbeiten · ' + name}
+                    onClick={() => open({ kind: 'rule', rule: { ...rule, name } })}
+                  >
+                    <Pencil />
+                  </button>
+                ) : (
+                  <button
+                    className="textbtn"
+                    aria-label={'Ordnerregel anlegen · ' + name}
+                    onClick={() =>
+                      open({
+                        kind: 'rule',
+                        rule: folderRule(settings, folder),
+                      })
+                    }
+                  >
+                    <Plus />
+                    Regel
+                  </button>
+                ))}
+              {rule && (
+                <button
+                  className="icon"
+                  title="Löschen"
+                  aria-label={'Ordnerregel entfernen · ' + name}
+                  onClick={() =>
+                    open({
+                      kind: 'confirm',
+                      title: 'Ordnerregel entfernen?',
+                      description:
+                        'Die Regel für „' +
+                        name +
+                        '“ wird entfernt. Der Ordner in Unraid bleibt erhalten.',
+                      submit: () => save(replace(settings, rule, true)),
+                    })
+                  }
+                >
+                  <Trash2 />
+                </button>
+              )}
+            </div>
+          </div>
+        )
+      })}
+    </section>
+  )
 }
 export function Rules() {
   const { data, open, fail } = useApp()
@@ -101,10 +231,12 @@ export function Rules() {
       </label>
       <p className="help">
         <Info />
-        Vorrang haben einzelne Container, danach Gruppen und zuletzt Namensregeln. Innerhalb einer
-        Kategorie gilt der erste Treffer.
+        Vorrang haben einzelne Container, danach Gruppen
+        {data.folderView.folders.length > 0 && ', Unraid-Ordner'} und zuletzt Namensregeln. Innerhalb
+        einer Kategorie gilt der erste Treffer.
       </p>
       {kinds.map(([kind, title, Icon]) => {
+        if (kind === 'folder') return <FolderRules key={kind} />
         const list = settings.rules.filter((r) => r.kind === kind)
         return (
           <section className="panel rulelist" key={kind}>
@@ -265,7 +397,12 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
   const updated = isDefault
     ? { ...settings, defaults: { minutes: r.minutes, auto: false } }
     : replace(settings, candidate)
-  const active = data.containers.filter((c) => resolve(updated, c.name).source === r.id)
+  const preview = withFolders(updated, data.folderView)
+  const active = data.containers.filter((c) => resolve(preview, c.name).source === r.id)
+  const folders = data.folderView.folders.filter(
+    (f) => !settings.rules.some((row) => row.id !== r.id && row.folderId === f.id),
+  )
+  const folder = folders.find((f) => f.id === r.folderId)
   const auto = active.filter(
     (c) =>
       !c.technicalBlock &&
@@ -279,20 +416,48 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
         {!isDefault && (
           <>
             {!existing && (
-              <div className="segments">
-                {kinds.map(([k, n]) => (
-                  <button
-                    type="button"
-                    aria-pressed={k === r.kind}
-                    key={k}
-                    onClick={() => patch({ kind: k, name: '', members: [] })}
-                  >
-                    {n}
-                  </button>
-                ))}
+              <div className={'segments' + (folders.length ? ' four' : '')}>
+                {kinds
+                  .filter(([k]) => k !== 'folder' || folders.length)
+                  .map(([k, n]) => (
+                    <button
+                      type="button"
+                      aria-pressed={k === r.kind}
+                      key={k}
+                      onClick={() => patch({ kind: k, name: '', members: [], folderId: undefined })}
+                    >
+                      {n}
+                    </button>
+                  ))}
               </div>
             )}
-            {r.kind === 'container' ? (
+            {r.kind === 'folder' ? (
+              <>
+                <label>
+                  Unraid-Ordner
+                  <select
+                    required
+                    disabled={existing}
+                    value={r.folderId || ''}
+                    onChange={(e) => {
+                      const selected = folders.find((f) => f.id === e.target.value)
+                      patch({ folderId: selected?.id, name: selected?.name || '' })
+                    }}
+                  >
+                    <option value="">Auswählen …</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name} ({f.members.length})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <small>
+                  Die Regel gilt auch für Container, die später in diesen Ordner kommen. Einzelne
+                  Container und Gruppen haben Vorrang.
+                </small>
+              </>
+            ) : r.kind === 'container' ? (
               <label>
                 Container
                 <select
@@ -353,9 +518,12 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
               </div>
             )}
             {r.kind !== 'container' && r.name.trim() && (
-              <details>
+              <details open={r.kind === 'folder'}>
                 <summary>Wirksam für {active.length} Container</summary>
-                <p>{active.map((c) => c.name).join(', ') || 'Noch keine aktiven Treffer.'}</p>
+                <Members names={active.map((c) => c.name)} />
+                {folder && folder.members.length > active.length && (
+                  <small>{folder.members.length - active.length} durch andere Regeln festgelegt</small>
+                )}
               </details>
             )}
           </>

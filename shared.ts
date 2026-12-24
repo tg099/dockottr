@@ -3,21 +3,36 @@ export const minPasswordLength = 8
 export type Policy = { minutes: number; auto: boolean }
 export type Rule = Policy & {
   id: string
-  kind: 'container' | 'group' | 'match'
+  kind: 'container' | 'group' | 'folder' | 'match'
+  folderId?: string
   name: string
   members: string[]
   updates?: 'allowed' | 'running' | 'blocked'
 }
+export type Folder = { id: string; name: string; members: string[] }
+export type FolderView = { folders: Folder[]; error: string }
 export type Settings = { defaults: Policy; rules: Rule[]; runningOnly: boolean }
 export const defaults: Settings = {
   defaults: { minutes: 360, auto: false },
   rules: [],
   runningOnly: true,
 }
+// Persist only the reference. Resolve names and membership from the current
+// inventory, including for the preview of an unsaved rule.
+export function withFolders(config: Settings, view: FolderView) {
+  const folders = new Map(view.folders.map((f) => [f.id, f]))
+  const rules = config.rules.map((r) => {
+    if (r.kind !== 'folder') return r
+    const folder = folders.get(r.folderId || '')
+    return { ...r, name: folder?.name ?? r.name, members: folder?.members ?? [] }
+  })
+  return { ...config, rules, folderError: rules.some((r) => r.kind === 'folder') && !!view.error }
+}
 export function applies(rule: Rule, name: string) {
   switch (rule.kind) {
     case 'container':
       return rule.name === name
+    case 'folder':
     case 'group':
       return rule.members.includes(name)
     case 'match':
@@ -25,13 +40,20 @@ export function applies(rule: Rule, name: string) {
   }
 }
 export function matchingRule(settings: Settings, name: string) {
-  for (const kind of ['container', 'group', 'match']) {
+  for (const kind of ['container', 'group', 'folder', 'match']) {
     const rule = settings.rules.find((r) => r.kind === kind && applies(r, name))
     if (rule) return rule
   }
 }
-export function restriction(settings: Settings, name: string, state: string, automatic: boolean) {
+export function restriction(
+  settings: Settings & { folderError?: boolean },
+  name: string,
+  state: string,
+  automatic: boolean,
+) {
   const rule = matchingRule(settings, name)
+  if (settings.folderError && rule?.kind !== 'container' && rule?.kind !== 'group')
+    return 'FolderView2 ist nicht lesbar. Updates pausieren, bis die Ordnerregeln geprüft werden können.'
   if (rule?.updates === 'blocked')
     return 'Updates sind durch die Prüfregel gesperrt. Die Prüfung bleibt unabhängig davon möglich.'
   if (
@@ -79,6 +101,7 @@ export type Container = Check &
   ReturnType<typeof resolve> & {
     id: string
     name: string
+    folderLabel?: string
     image: string
     imageId: string
     state: string
@@ -96,6 +119,7 @@ export type EventItem = {
   message: string
 }
 export type Snapshot = {
+  folderView: FolderView
   containers: Container[]
   settings: Settings
   events: EventItem[]

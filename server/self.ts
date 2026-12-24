@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import { type Container, autoEnabled, restriction } from '../shared.ts'
 import { docker, type Engine } from './docker.ts'
-import { dir, get, set, settings, log, Problem } from './store.ts'
+import { dir, get, set, log, Problem } from './store.ts'
+import { policies } from './folders.ts'
 import { update } from './update.ts'
 import { notify } from './notify.ts'
 
@@ -118,7 +119,7 @@ async function runHelper() {
       docker,
       c,
       () => {
-        const config = settings()
+        const config = policies([c])
         return (
           active()?.token === job.token &&
           !restriction(config, c.name, c.state, job.automatic) &&

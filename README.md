@@ -44,10 +44,31 @@ Die optionale Einstellung `SETUP_CIDR` beschränkt ausschließlich die Ersteinri
 
 Für private GHCR-Images lässt sich ein einzelner Docker-Registry-Eintrag als schreibgeschützte JSON-Datei einbinden. Setze `GHCR_AUTH_FILE` auf den Dateipfad im Container. Die Datei enthält nur das Objekt aus `.auths["ghcr.io"]` mit dem Schlüssel `auth`. Nutze einen Zugang mit Leserechten und erneuere die Datei beim Tokenwechsel. Sichere die SQLite-Datenbank und die Datei vertraulich. Passwörter werden mit scrypt gehasht, Dienst-Tokens und Webhooks müssen für die Zustellung aus der Datenbank lesbar sein.
 
+## Unraid und FolderView2
+
+Unter **Prüfregeln → Unraid-Ordner** zeigt DockOttr die Ordner und ihre aktuellen Mitglieder an. Über **+ Regel** wählst du ein Prüfintervall, erlaubst automatische Updates oder sperrst Updates für den Ordner. Auch in der Übersicht kannst du nach einem Ordner filtern und seine Regel öffnen. Der globale Knopf **Alle aktualisieren** umfasst weiterhin alle freigegebenen Container.
+
+Die Zuordnung berücksichtigt die in FolderView2 ausgewählten Container, den regulären Ausdruck für Containernamen und das Docker-Label `folder.view2`. Bei Überschneidungen zählt der erste Ordner in der Unraid-Reihenfolge. Regeln referenzieren die Ordner-ID. Sie bleiben beim Umbenennen erhalten und gelten auch für neue Mitglieder. Gelöschte Ordner hinterlassen eine inaktive Regel. Ein gleichnamiger neuer Ordner übernimmt diese Regel nicht.
+
+### Optionalen Export auf Unraid einrichten
+
+Der mitgelieferte [Exporter](deploy/unraid/folderview2.php) liest die Zuordnung aus `/boot/config/plugins/folder.view2/docker.json` und, soweit vorhanden, die Reihenfolge aus `dockerMan/userprefs.cfg`. Er schreibt nur ID, Name, Namensmuster und die expliziten Zuordnungen nach `/data/folderview2.json`. Der Container braucht dafür keinen Zugriff auf den Boot-Stick. Die Konfiguration in FolderView2 bleibt unverändert.
+
+1. Kopiere das PHP-Skript nach `/boot/config/plugins/dockottr/folderview2.php`. Das folgende Beispiel setzt ein nur für root beschreibbares Basisverzeichnis `/mnt/user/docker/dockottr` voraus. Dessen Unterverzeichnis `data` ist in DockOttr unter `/data` eingebunden. Passe den Basisordner an deine Installation an.
+2. Speichere die folgende Zeile in `/boot/config/plugins/dynamix/dockottr-folderview2.cron` und führe `update_cron` auf Unraid aus.
+
+```cron
+* * * * * /usr/bin/php /boot/config/plugins/dockottr/folderview2.php /mnt/user/docker/dockottr
+```
+
+Der Export erscheint nach spätestens einer Minute. Fehlt er, ist er ungültig oder älter als drei Minuten, zeigt DockOttr bei eingerichteten Ordnerregeln eine Warnung und pausiert Installationen ohne vorrangige Container- oder Gruppenregel. Die Prüfung bleibt möglich. Bei der Deinstallation zuerst die Ordnerregeln entfernen, dann die Cron-Datei löschen, `update_cron` ausführen und die Exportdatei entfernen.
+
+Falls die Originaldatei bereits für UID 1000 lesbar ist, kann `FOLDERVIEW_FILE` direkt auf eine schreibgeschützt eingebundene Datei verweisen. Dann gilt die Reihenfolge in der Datei und die Zeitprüfung für den minütlichen Export entfällt.
+
 ## Regeln und Updates
 
 - Standardmäßig läuft alle sechs Stunden eine Prüfung. Die kürzeste wählbare Zeit beträgt fünf Minuten. **Nur manuell** setzt die geplanten Prüfungen aus. Der Scheduler prüft alle 30 Sekunden, was fällig ist.
-- Ein Container mit individueller Regel hat Vorrang vor Gruppen. Gruppen stehen vor Namensregeln. Innerhalb einer Kategorie zählt der erste Treffer. Die Regel gilt als Ganzes. Namensregeln suchen ohne Beachtung von Groß- und Kleinschreibung. Container und Gruppenmitglieder sind an den Namen gebunden.
+- Die Reihenfolge ist **einzelner Container → eigene Gruppe → Unraid-Ordner → Namensregel → Standard**. Innerhalb einer Kategorie zählt der erste Treffer. Die Regel gilt als Ganzes. Namensregeln suchen ohne Beachtung von Groß- und Kleinschreibung. Container und Mitglieder eigener Gruppen sind an den Namen gebunden.
 - **Auto-Updates nur für laufende Container** ist standardmäßig aktiv. Diese Einstellung und die entsprechende Option je Regel betreffen ausschließlich die Automatik. Gestoppte Container lassen sich einzeln und gemeinsam manuell aktualisieren und bleiben gestoppt. **Updates deaktivieren** sperrt weiterhin jede Installation für den betroffenen Container.
 - **Alle aktualisieren** zeigt vor dem Start alle verfügbaren, freigegebenen Updates unabhängig von den Ansichtsfiltern. Bereits laufende oder vorgemerkte Updates werden übersprungen. Bis zu drei verschiedene Container können gleichzeitig aktualisiert werden. Weitere Aufträge warten, bis Platz frei ist. DockOttr aktualisiert sich zuletzt und alleine. Pro Container wird ein eigener Wiederherstellungseintrag geführt.
 - **Jetzt prüfen** vergleicht den lokalen Registry-Digest mit dem des konfigurierten Tags. Ein geänderter Digest bedeutet einen anderen Build. DockOttr wechselt dabei keine Versionstags. Images mit festem Digest werden als fixiert angezeigt.

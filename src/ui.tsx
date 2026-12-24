@@ -41,6 +41,8 @@ import {
   type Snapshot,
   type User,
   type Rule,
+  type Folder,
+  type Settings,
   type Container,
   type PublicChannel,
 } from '../shared.ts'
@@ -109,7 +111,9 @@ export const ruleLabel = (r?: Rule) =>
       ? 'Individuell'
       : r.kind === 'match'
         ? 'Enthält „' + r.name + '“'
-        : r.name
+        : r.kind === 'folder'
+          ? 'Ordner · ' + r.name
+          : r.name
     : 'Standard'
 export const newRule = (kind: Rule['kind'], name = ''): Rule => ({
   id:
@@ -125,6 +129,12 @@ export const newRule = (kind: Rule['kind'], name = ''): Rule => ({
   minutes: 360,
   auto: false,
 })
+export function folderRule(settings: Settings, folder: Folder): Rule {
+  const saved = settings.rules.find((r) => r.kind === 'folder' && r.folderId === folder.id)
+  return saved
+    ? { ...saved, name: folder.name }
+    : { ...newRule('folder', folder.name), folderId: folder.id, minutes: settings.defaults.minutes }
+}
 export function Logo() {
   return (
     <span className="brand">

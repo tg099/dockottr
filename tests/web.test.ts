@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
 import type { Snapshot } from '../shared.ts'
@@ -61,6 +62,43 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   assert.equal((await post('settings', updated)).status, 200)
   assert.equal((await post('settings', updated)).status, 409)
   assert.equal((await state()).settings.defaults.minutes, 15)
+  writeFileSync(
+    dir + '/folderview2.json',
+    JSON.stringify({ source: { name: 'Medien', regex: 'media', actions: ['hidden'] } }),
+  )
+  const { settings, folderView } = await state()
+  assert.deepEqual(folderView.folders, [{ id: 'source', name: 'Medien', members: [] }])
+  const folder = {
+    kind: 'folder',
+    folderId: 'source',
+    id: randomUUID(),
+    name: 'Client',
+    minutes: 60,
+    auto: false,
+    members: [],
+  }
+  const payload = { ...settings, previous: JSON.stringify(settings), rules: [folder] }
+  assert.equal(
+    (await post('settings', { ...payload, rules: [{ ...folder, folderId: 'unknown' }] })).status,
+    409,
+  )
+  assert.equal(
+    (await post('settings', { ...payload, rules: [{ ...folder, members: ['foreign'] }] })).status,
+    400,
+  )
+  assert.equal(
+    (await post('settings', { ...payload, rules: [folder, { ...folder, id: randomUUID() }] })).status,
+    400,
+  )
+  assert.equal((await post('settings', payload)).status, 200)
+  const saved = (await state()).settings
+  assert.equal(saved.rules[0].name, 'Medien')
+  assert.deepEqual(saved.rules[0].members, [])
+  writeFileSync(dir + '/folderview2.json', '[]')
+  assert.equal(
+    (await post('settings', { ...saved, previous: JSON.stringify(saved), rules: [] })).status,
+    200,
+  )
   const viewer = { ...creds, name: 'reader', role: 'viewer' }
   assert.equal((await post('users', { ...viewer, password: tooShort })).status, 400)
   assert.equal((await post('users', viewer)).status, 200)

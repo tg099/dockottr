@@ -4,6 +4,7 @@ import helmet from 'helmet'
 import { z } from 'zod'
 import { auth, admin } from './auth.ts'
 import { Monitor } from './monitor.ts'
+import { readFolders } from './folders.ts'
 import { settings, channels, events, users, log, set, Problem } from './store.ts'
 import { notification, channelSchema, send } from './notify.ts'
 import type { Snapshot } from '../shared.ts'
@@ -23,7 +24,11 @@ const rules = z.object({
   rules: z
     .array(
       policy.extend({
-        kind: z.enum(['container', 'match', 'group']),
+        kind: z.enum(['container', 'match', 'group', 'folder']),
+        folderId: z
+          .string()
+          .regex(/^[A-Za-z0-9_-]{1,128}$/)
+          .optional(),
         name: label,
         updates: z.enum(['allowed', 'running', 'blocked']).default('allowed'),
         id: z.uuid(),
@@ -54,9 +59,11 @@ app.use(
 )
 app.get('/api/state', (_, res) => {
   const canEdit = res.locals.user.role === 'admin'
+  const folderView = readFolders(monitor.containers)
   res.json({
     settings: settings(),
-    containers: monitor.effective(),
+    folderView,
+    containers: monitor.effective(folderView),
     busy: monitor.busy,
     installing: monitor.installing,
     checking: monitor.checking,
@@ -78,10 +85,23 @@ app.get('/api/state', (_, res) => {
 app.use('/api', admin)
 app.post('/api/settings', (req, res) => {
   const data = rules.parse(req.body)
+  const previous = settings()
+  if (req.body.previous !== JSON.stringify(previous))
+    throw new Problem('Regeln wurden zwischenzeitlich geändert. Bitte neu öffnen.', 409)
+  const { folders } = readFolders(monitor.containers)
   const ids = new Set<string>()
   const keys = new Set<string>()
   for (const r of data.rules) {
-    const key = r.kind + ' ' + (r.kind === 'match' ? r.name.toLowerCase() : r.name)
+    if (r.kind === 'folder') {
+      const folder = folders.find((f) => f.id === r.folderId)
+      const old = previous.rules.find(
+        (p) => p.id === r.id && p.kind === 'folder' && p.folderId === r.folderId,
+      )
+      if (!folder && !old) throw new Problem('Dieser Ordner ist nicht mehr verfügbar.', 409)
+      if (r.members.length) throw new Problem('Die Zuordnung erfolgt in FolderView2.')
+      r.name = folder?.name ?? old!.name
+    } else if (r.folderId) throw new Problem('Nur Ordnerregeln dürfen einen Ordner referenzieren.')
+    const key = r.kind + ' ' + (r.folderId || (r.kind === 'match' ? r.name.toLowerCase() : r.name))
     if (ids.has(r.id) || keys.has(key)) throw new Problem('Diese Regel existiert bereits.')
     if (r.kind === 'group' && !r.members.length)
       throw new Problem('Bitte mindestens einen Container auswählen.')
@@ -92,8 +112,6 @@ app.post('/api/settings', (req, res) => {
     keys.add(key)
   }
   if (data.defaults.auto) throw new Problem('Automatische Updates sind nur in Regeln möglich.')
-  if (req.body.previous !== JSON.stringify(settings()))
-    throw new Problem('Regeln wurden zwischenzeitlich geändert. Bitte neu öffnen.', 409)
   set('settings', data)
   log('info', 'Prüfregeln geändert · ' + res.locals.user.name)
   res.json({ ok: true })

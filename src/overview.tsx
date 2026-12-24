@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Filter,
+  Folder,
   PauseCircle,
   Pin,
   ArrowUpFromLine,
@@ -24,8 +25,18 @@ import {
   LockKeyhole,
   Zap,
 } from 'lucide-react'
-import { parallelUpdates, type Container } from '../shared.ts'
-import { useApp, formatTime, interval, ruleLabel, Mark, newRule, Form, Modal } from './ui.tsx'
+import { parallelUpdates, withFolders, type Container } from '../shared.ts'
+import {
+  useApp,
+  formatTime,
+  interval,
+  ruleLabel,
+  Mark,
+  newRule,
+  Form,
+  Modal,
+  folderRule,
+} from './ui.tsx'
 
 const statuses = {
   current: ['Aktuell', 'green', CheckCircle2],
@@ -74,12 +85,14 @@ const filters = [
 const order = { available: 0, error: 1, pending: 2, current: 3, fixed: 4 }
 export function Overview() {
   const { data, admin, run, fail, open } = useApp()
-  const { containers: all, busy, settings } = data
+  const { containers: all, busy, folderView } = data
+  const settings = withFolders(data.settings, folderView)
   const [filter, select] = useState<string>('all')
   const [search, find] = useState('')
   const [extra, setExtra] = useState('')
   const [sort, setSort] = useState('status')
   const [show, setShow] = useState(false)
+  const folder = folderView.folders.find((f) => 'folder:' + f.id === extra)
   const targets = all.filter((c) => c.status === 'available' && !c.blocked && !c.updatePhase)
   const noCheck = data.checking || data.restarting || data.offline
   const running = all.filter((c) => c.state === 'running').length
@@ -89,6 +102,7 @@ export function Overview() {
       (filter === 'all' || filter === c.status) &&
       (c.name + ' ' + c.image).toLowerCase().includes(search.trim().toLowerCase()) &&
       (!extra ||
+        folder?.members.includes(c.name) ||
         (extra === 'running'
           ? c.state === 'running'
           : extra === 'stopped'
@@ -101,7 +115,9 @@ export function Overview() {
                   ? !c.minutes
                   : extra === 'fixed'
                     ? c.status === 'fixed'
-                    : settings.rules.find((r) => r.id === extra)?.members.includes(c.name))),
+                    : settings.rules
+                        .find((r) => r.kind === 'group' && r.id === extra)
+                        ?.members.includes(c.name))),
   )
   if (sort === 'status') items.sort((a, b) => order[a.status] - order[b.status])
   if (sort === 'time') items.sort((a, b) => b.time - a.time)
@@ -180,6 +196,12 @@ export function Overview() {
           )
         })}
       </div>
+      {folderView.error && (
+        <p className="notice warning" role="alert">
+          {folderView.error}{' '}
+          {settings.folderError && 'Updates ohne eigene Container- oder Gruppenregel pausieren.'}
+        </p>
+      )}
       <section className="panel inventory">
         <div className="toolbar">
           <h2>
@@ -223,6 +245,18 @@ export function Overview() {
                 <option value="blocked">Updates gesperrt</option>
                 <option value="manual">Nur manuell</option>
                 <option value="fixed">Fixiertes Image</option>
+                {!!folderView.folders.length && (
+                  <optgroup label="Unraid · FolderView2">
+                    {folderView.folders.map((f) => (
+                      <option key={f.id} value={'folder:' + f.id}>
+                        {f.name} ({f.members.length})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {extra.startsWith('folder:') && !folder && (
+                  <option value={extra}>Ordner nicht verfügbar</option>
+                )}
                 {settings.rules
                   .filter((r) => r.kind === 'group')
                   .map((r) => (
@@ -250,6 +284,24 @@ export function Overview() {
               }}
             >
               Zurücksetzen
+            </button>
+          </div>
+        )}
+        {folder && (
+          <div className="folder-filter">
+            <Folder />
+            <strong className="grow">{folder.name}</strong>
+            {admin && (
+              <button
+                className="textbtn"
+                onClick={() => open({ kind: 'rule', rule: folderRule(data.settings, folder) })}
+              >
+                <SlidersHorizontal />
+                Ordnerregel
+              </button>
+            )}
+            <button className="icon" aria-label="Ordnerfilter entfernen" onClick={() => setExtra('')}>
+              <X />
             </button>
           </div>
         )}
@@ -383,7 +435,8 @@ export function Overview() {
 }
 export function Details({ c, update }: { c: Container; update: boolean }) {
   const { data, open, admin, run, fail } = useApp()
-  const source = data.settings.rules.find((r) => r.id === c.source)
+  const source = withFolders(data.settings, data.folderView).rules.find((r) => r.id === c.source)
+  const folder = data.folderView.folders.find((f) => f.members.includes(c.name))
   const running = c.state === 'running'
   const live = data.containers.find((row) => row.id === c.id)
   const unavailable = !live || data.restarting || data.offline || !!live.updatePhase
@@ -419,6 +472,15 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
       <dl>
         {!update && (
           <>
+            {folder && (
+              <>
+                <dt>
+                  <Folder />
+                  Unraid-Ordner
+                </dt>
+                <dd>{folder.name}</dd>
+              </>
+            )}
             <dt>
               <Timer />
               Prüfintervall
