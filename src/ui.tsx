@@ -45,9 +45,11 @@ import {
   type Policy,
   type Settings,
   type Container,
+  type AppId,
   type PublicChannel,
 } from '../shared.ts'
 export type Editor =
+  | { kind: 'install'; app: AppId }
   | { kind: 'update-all'; targets: Container[] }
   | { kind: 'rule'; rule: Rule | 'default' }
   | { kind: 'update' | 'details'; c: Container }
@@ -344,19 +346,21 @@ export function Form({
   label = 'Speichern',
   cancel = true,
   danger = false,
+  disabled = false,
 }: {
   children: ReactNode
   submit: (form: Record<string, string>) => Promise<unknown>
   label?: string
   cancel?: boolean
   danger?: boolean
+  disabled?: boolean
 }) {
   const { open } = useApp() || {}
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (pending) return
+    if (pending || disabled) return
     setPending(true)
     setError('')
     try {
@@ -383,7 +387,7 @@ export function Form({
             Abbrechen
           </button>
         )}
-        <button disabled={pending} className={danger ? 'danger' : 'primary'}>
+        <button disabled={pending || disabled} className={danger ? 'danger' : 'primary'}>
           {pending ? 'Einen Moment …' : label}
         </button>
       </footer>

@@ -186,7 +186,27 @@ export type HistoryPage = {
   page: number
   pages: number
 }
+export const storeApps = {
+  nextcloud: { name: 'Nextcloud', port: 8081, internal: 80 },
+  immich: { name: 'Immich', port: 2283, internal: 2283 },
+}
+export type AppId = keyof typeof storeApps
+export type StoreState = {
+  ports: number[]
+  root: string
+  media: string
+  existing: Partial<Record<AppId, { name: string; managed: boolean; url?: string }>>
+  active?: AppId
+  failure?: { app: AppId; message: string }
+}
+export function privateAddress(ip: string) {
+  const octets = ip.split('.')
+  if (octets.length !== 4 || octets.some((s) => !/^(0|[1-9]\d{0,2})$/.test(s) || +s > 255)) return false
+  const [a, b] = octets.map(Number)
+  return ip === '127.0.0.1' || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
 export type Snapshot = {
+  store?: StoreState
   folderView: FolderView
   containers: Container[]
   settings: Settings

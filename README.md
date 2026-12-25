@@ -2,7 +2,7 @@
 
 <img src="public/otter.webp" width="116" alt="DockOttr mit türkisfarbener Mütze und blauem Container" align="right" />
 
-DockOttr überwacht Docker-Container, speichert Messwerte, zeigt Logs und prüft auf verfügbare Image-Updates. Du bestimmst, welche Container automatisch aktualisiert werden dürfen.
+Mit DockOttr installierst du Nextcloud und Immich, überwachst Docker-Container, siehst Messwerte und Logs und prüfst auf verfügbare Image-Updates. Du bestimmst, welche Container automatisch aktualisiert werden dürfen.
 
 ## Erste Schritte
 
@@ -43,6 +43,33 @@ volumes:
 Die optionale Einstellung `SETUP_CIDR` beschränkt ausschließlich die Ersteinrichtung. Ohne diese Einstellung darf jeder erreichbare Client das erste Konto anlegen. Mit `TRUSTED_PROXY` prüft DockOttr auch, ob die Anfrage vom eingestellten Proxy kommt. Verwende für private Installationen nach Möglichkeit auch eine dauerhafte Zugangsbeschränkung am Proxy. Behandle den [Docker-Socket](https://docs.docker.com/engine/security/) als administrativen Zugriff auf den Host.
 
 Für private GHCR-Images lässt sich ein einzelner Docker-Registry-Eintrag als schreibgeschützte JSON-Datei einbinden. Setze `GHCR_AUTH_FILE` auf den Dateipfad im Container. Die Datei enthält nur das Objekt aus `.auths["ghcr.io"]` mit dem Schlüssel `auth`. Nutze einen Zugang mit Leserechten und erneuere die Datei beim Tokenwechsel. Sichere die SQLite-Datenbank und die Datei vertraulich. Passwörter werden mit scrypt gehasht, Dienst-Tokens und Webhooks müssen für die Zustellung aus der Datenbank lesbar sein.
+
+## Store
+
+Öffne als Administrator **Store** oder auf dem Smartphone **Mehr → Store**. Wähle **Einrichten** und lege die Anmeldedaten für die App fest. Nextcloud benötigt einen Benutzernamen, Immich eine E-Mail-Adresse. Verwende ein eigenes Passwort für jede App.
+
+| App | Vorgeschlagener Port | Enthaltene Dienste |
+| --- | --- | --- |
+| [Nextcloud](https://github.com/nextcloud/docker) | 8081 | Nextcloud 35 mit Apache, PostgreSQL 17 und Redis 8 |
+| [Immich](https://docs.immich.app/install/docker-compose/) | 2283 | Immich 4, Machine Learning, PostgreSQL 19 mit VectorChord und Valkey 9 |
+
+1. Prüfe die **IP des Docker-Hosts**. Bei direktem Zugriff über eine private IPv4-Adresse übernimmt DockOttr sie. Hinter einem Proxy trägst du die LAN-Adresse des Docker-Hosts ein. Für einen lokalen Zugriff kannst du `127.0.0.1` wählen. Beachte bei [Docker vor Version 28 die Einschränkung für lokale Ports](https://docs.docker.com/engine/network/port-publishing/). DockOttr schlägt einen Port vor und überspringt bekannte TCP-Bindungen. Andere Prozesse können den Port ebenfalls belegen.
+2. Unter **Speicher und Dienste** siehst du die Speicherorte. Prüfe den freien Platz vor dem Start. [Immich benötigt mindestens 6 GB RAM und zwei CPU-Kerne](https://docs.immich.app/install/requirements/). Die Bildanalyse setzt auf AMD64 eine CPU mit x86-64-v2 voraus.
+3. Klicke **Installieren**. DockOttr lädt die festgelegten Images, erstellt ein eigenes Docker-Netz und prüft die Dienste. Das erste Admin-Konto entsteht vor der Freigabe des Webports. Du kannst den Tab schließen und den Fortschritt später im Store sehen. Währenddessen sind Prüfungen, Updates und die Containersteuerung gesperrt.
+4. Nach dem Start führt **Öffnen** zur App. Der Webport spricht HTTP. Nutze ihn nur in einem vertrauenswürdigen Netz und richte für externen Zugriff einen HTTPS-Reverse-Proxy ein. Ergänze bei Nextcloud dessen Hostnamen in den [vertrauenswürdigen Domains](https://docs.nextcloud.com/server/latest/admin_manual/installation/installation_wizard.html#trusted-domains). Datenbank, Cache und Bildanalyse haben keine veröffentlichten Ports.
+
+**Speicher und Sicherung**
+
+Standardmäßig legt Docker benannte Volumes an. Erkennt DockOttr das Unraid-Label `net.unraid.docker.managed=dockerman`, liegen die App-Dateien unter `/mnt/user/docker/<App>/<Installations-ID>/`. Die folgenden optionalen Umgebungsvariablen von DockOttr beziehen sich auf absolute Pfade **auf dem Docker-Host**. DockOttr selbst braucht sie nicht als Mount.
+
+- `STORE_ROOT` legt den Basisordner für App-Konfiguration und Cache fest. Ein leerer Wert erzwingt Docker-Volumes.
+- `STORE_MEDIA_ROOT` bestimmt den Basisordner für Nextcloud-Dateien und die Immich-Bibliothek. Ohne Angabe gilt der gleiche Basisordner wie für die Konfiguration. Pro App und Installation entsteht ein neues Unterverzeichnis.
+
+PostgreSQL erhält immer ein eigenes lokales Docker-Volume. Sichere die Datenbank zusammen mit den Dateien und der Konfiguration. Das zufällige Datenbankpasswort ist über Docker Inspect lesbar. Das Passwort für das erste Admin-Konto wird nur an kurzlebige Einrichtungscontainer übergeben und nicht in der DockOttr-Datenbank gespeichert.
+
+Der Store ist für Neuinstallationen ausgelegt. Er erkennt bekannte Images und belegte Namen. Bestehende Installationen behältst du unverändert. DockOttr verwendet die Docker-API direkt und erstellt keine Compose-Dateien. Die üblichen Prüfregeln gelten für jeden Container einzeln. Halte Immich-Server und Machine Learning auf dem gleichen Versionsstand.
+
+Fehler findest du im **Verlauf**. DockOttr entfernt bei einem Fehlschlag die neu angelegten Container und das zugehörige Netzwerk. Unterbrochene Installationen prüft es beim nächsten Start. Benannte Volumes und Verzeichnisse bleiben erhalten. Prüfe ihren Inhalt vor einer manuellen Bereinigung.
 
 ## Container und Live-Logs
 

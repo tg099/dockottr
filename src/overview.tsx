@@ -97,7 +97,8 @@ export function Overview() {
   const [show, setShow] = useState(false)
   const folder = folderView.folders.find((f) => 'folder:' + f.id === extra)
   const targets = all.filter((c) => c.status === 'available' && !c.blocked && !c.updatePhase)
-  const noCheck = data.checking || data.restarting || data.offline
+  const noUpdate = data.restarting || data.offline || !!data.store?.active
+  const noCheck = data.checking || noUpdate
   const running = all.filter((c) => c.state === 'running').length
   const latest = Math.max(0, ...all.map((c) => c.time))
   const items = all.filter(
@@ -145,7 +146,7 @@ export function Overview() {
             </button>
             <button
               className="primary"
-              disabled={!targets.length || data.restarting || data.offline}
+              disabled={!targets.length || noUpdate}
               onClick={() => open({ kind: 'update-all', targets })}
             >
               <Download />
@@ -368,7 +369,7 @@ export function Overview() {
                         className="icon update"
                         aria-label={'Aktualisieren · ' + c.name}
                         title="Aktualisieren"
-                        disabled={!!c.updatePhase || data.restarting || data.offline}
+                        disabled={!!c.updatePhase || noUpdate}
                         onClick={() => open({ kind: 'update', c })}
                       >
                         <ArrowUpFromLine />
@@ -440,7 +441,8 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
   const source = withFolders(data.settings, data.folderView).rules.find((r) => r.id === current.source)
   const folder = data.folderView.folders.find((f) => f.members.includes(c.name))
   const running = c.state === 'running'
-  const unavailable = !live || data.restarting || data.offline || !!live.updatePhase
+  const unavailable =
+    !live || data.restarting || data.offline || !!data.store?.active || !!live.updatePhase
   const allowed = admin && !c.blocked && c.status === 'available'
   const next = current.nextCheck
   return (

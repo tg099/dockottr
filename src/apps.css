@@ -1,0 +1,215 @@
+.store-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+  gap: 22px;
+  max-width: 1200px;
+}
+.store-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.store-cover {
+  position: relative;
+  height: clamp(144px, 13vw, 190px);
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  overflow: hidden;
+}
+.store-cover.nextcloud {
+  background: linear-gradient(#7cc9f9, #d5f3ff 85%);
+}
+.store-cover.immich {
+  background: linear-gradient(#df9bb0, #ffc594 36%, #ffdeb4 72%);
+}
+.store-cover > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+.app-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 50px;
+  aspect-ratio: 1;
+  background: #fff;
+  border-radius: 25%;
+  border: 1px solid #142b4820;
+}
+.app-icon.nextcloud {
+  background: linear-gradient(160deg, #00a7ef, #006eb5);
+}
+.app-icon svg {
+  width: 73%;
+  height: 73%;
+}
+.app-icon img {
+  width: 94%;
+}
+.store-cover .app-icon {
+  width: clamp(80px, 7vw, 104px);
+  border: 0;
+  box-shadow:
+    inset 0 1px 2px #ffffff80,
+    0 4px 5px #3542651a,
+    0 13px 20px -4px #303f6e45;
+}
+.store-copy {
+  flex: 1;
+  padding: 23px 24px 18px;
+}
+.store-copy h2 {
+  font-size: 23px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.store-copy .badge {
+  font:
+    600 12px Inter,
+    sans-serif;
+  letter-spacing: 0;
+}
+.store-copy p {
+  margin: 9px 0 13px;
+  max-width: 56ch;
+  line-height: 1.65;
+}
+.store-docs {
+  font-size: 13px;
+  font-weight: 580;
+  color: var(--accent);
+  gap: 4px;
+}
+.store-docs:hover {
+  text-decoration: underline;
+}
+.store-docs svg {
+  width: 15px;
+  height: 15px;
+}
+.store-card footer {
+  border-top: 1px solid var(--line);
+  padding: 16px 24px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: 77px;
+  margin: 0;
+}
+.store-card footer > span,
+.store-card footer strong,
+.store-binding small,
+.store-storage summary {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+  align-items: center;
+}
+.store-card footer strong {
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.store-card footer > span {
+  color: var(--muted);
+  font-weight: 550;
+}
+.store-card footer svg,
+.store-binding svg,
+.store-storage svg {
+  height: 17px;
+  width: 17px;
+}
+.store-card .notice {
+  margin: 0 20px 14px;
+}
+.store-binding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 108px;
+  gap: 9px 12px;
+}
+.store-binding small {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  align-items: flex-start;
+}
+.store-storage {
+  border-block: 1px solid var(--line);
+  padding-block: 13px;
+}
+.store-storage summary::-webkit-details-marker {
+  display: none;
+}
+.store-storage summary::after {
+  content: '';
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  margin: 0 5px 3px auto;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+}
+.store-storage[open] summary::after {
+  transform: rotate(225deg);
+  margin-bottom: -3px;
+}
+.store-storage dl {
+  margin: 14px 0;
+  gap: 6px;
+}
+@media (max-width: 760px) {
+  .store-catalog {
+    gap: 16px;
+  }
+  .store-cover {
+    height: 113px;
+  }
+  .store-cover .app-icon {
+    width: 72px;
+  }
+  .store-copy {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 7px;
+    padding: 15px 17px;
+  }
+  .store-copy h2 {
+    font-size: 20px;
+  }
+  .store-copy p {
+    grid-column: 1 / -1;
+    font-size: 13px;
+    margin: 0;
+  }
+  .store-docs {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 12px;
+  }
+  .store-copy .badge {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    box-shadow: var(--shadow);
+    font-size: 11px;
+    gap: 3px;
+    padding: 4px 7px;
+  }
+  .store-card footer {
+    padding: 12px 17px;
+    min-height: 68px;
+  }
+  .store-card footer .textbtn {
+    padding: 0;
+  }
+  .store-card footer .primary {
+    flex: initial;
+  }
+  .store-binding {
+    grid-template-columns: minmax(0, 1fr) 88px;
+  }
+}

@@ -1,4 +1,5 @@
 import { docker, blocked, pinned, isSelf, type Engine } from './docker.ts'
+import { checkInstall, installApp, inventory, recoverInstall, type AppInstall } from './apps.ts'
 import { log, set, get, settings, Problem } from './store.ts'
 import { notify, updateNotice, type Notice } from './notify.ts'
 import { update, journals, recover } from './update.ts'
@@ -15,6 +16,7 @@ import {
   restriction,
   autoStillAllowed,
   eventLabels,
+  storeApps,
   parallelUpdates,
   type UpdatePhase,
   type UpdateTarget,
@@ -71,6 +73,7 @@ export class Monitor {
     return waiting ? status + ' · ' + waiting + ' vorgemerkt' : status
   }
   offline = true
+  store = inventory([])
   containers: Container[] = []
   history = get<Record<string, RecordEntry>>('checks', {})
   api: Engine
@@ -123,6 +126,7 @@ export class Monitor {
       .filter((c) => !c.Names[0].match(/\.dockottr-backup-[a-f0-9]{10}$/))
       .map((c) => ({ c, name: c.Names[0].slice(1), folderLabel: c.Labels?.['folder.view2'] }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+    if (!name) Object.assign(this.store, inventory(all))
     const config = policies(visible)
     return visible.map(({ c, name, folderLabel }) => {
       const key = c.ImageID + ' ' + c.Image
@@ -215,6 +219,40 @@ export class Monitor {
     return notice
   }
 
+  requestApp(input: AppInstall, user: string) {
+    if (this.busy || this.offline)
+      throw new Problem('Docker ist gerade nicht verfügbar. Laufende Aufträge prüfen.', 409)
+    checkInstall(this.store, input)
+    const app = input.app
+    const name = storeApps[app].name
+    const progress = (step: string) => {
+      this.controlling = name + ' · ' + step
+    }
+    log('info', name + ' · Installation angefordert von ' + user)
+    this.store.active = app
+    this.store.failure = undefined
+    progress('Prüfe Docker')
+    void installApp(this.api, input, progress)
+      .then(() =>
+        log('success', name + ' · Installation abgeschlossen · ' + user, 'other', { name: app }),
+      )
+      .catch((e) => {
+        this.store.failure = { app, message: message(e) }
+        log('error', this.controlling + ' · ' + message(e))
+      })
+      .finally(async () => {
+        await this.finishControl()
+        this.store.active = undefined
+      })
+  }
+  private async finishControl() {
+    try {
+      await this.discover()
+    } catch {
+      this.offline = true
+    }
+    this.controlling = ''
+  }
   async control(id: string, action: Operation, user: string) {
     const c = this.containers.find((row) => row.id === id)
     if (
@@ -245,12 +283,7 @@ export class Monitor {
       log('error', c.name + ' · ' + operations[action] + ' fehlgeschlagen · ' + user, 'other', c)
       throw e
     } finally {
-      try {
-        await this.discover()
-      } catch {
-        this.offline = true
-      }
-      this.controlling = ''
+      await this.finishControl()
     }
   }
   // Reserve every name synchronously before starting asynchronous work. A name
@@ -458,6 +491,10 @@ export class Monitor {
     this.recovery = 'Prüfe Selbstupdate'
     await awaitHandoff(this.api)
     this.history = get<Record<string, RecordEntry>>('checks', {})
+    this.recovery = 'Prüfe unterbrochene App-Installation'
+    await recoverInstall(this.api).catch(() =>
+      log('error', 'Unterbrochene App-Installation in Docker prüfen.'),
+    )
     this.recovery = 'Prüfe unterbrochene Updates'
     for (const pending of journals()) {
       try {

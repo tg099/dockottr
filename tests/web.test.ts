@@ -188,6 +188,19 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   assert.equal((await post('users', { ...viewer, password: tooShort })).status, 400)
   assert.equal((await post('users', viewer)).status, 200)
   const viewerCookie = cookie(await request('login', viewer))
+  const install = {
+    app: 'immich',
+    account: 'admin@example.org',
+    password: 'testing123',
+    address: '127.0.0.1',
+    port: 2283,
+  }
+  assert.ok(initial.store)
+  assert.equal((await (await request('state', undefined, viewerCookie)).json()).store, undefined)
+  assert.equal((await request('store/install', install)).status, 401)
+  assert.equal((await request('store/install', install, viewerCookie)).status, 403)
+  assert.equal((await post('store/install', { ...install, image: 'untrusted' })).status, 400)
+  assert.equal((await post('store/install', { ...install, app: 'unknown' })).status, 400)
   for (const endpoint of ['live', 'logs/' + item.Id, 'series?name=example&range=60000'])
     assert.equal((await request(endpoint)).status, 401)
   assert.equal((await request('control', { id: item.Id, action: 'stop' }, viewerCookie)).status, 403)

@@ -88,6 +88,8 @@ function registryHeader(image: string) {
   return { 'X-Registry-Auth': Buffer.from(JSON.stringify(spec)).toString('base64') }
 }
 function dockerError(status: number, body: string) {
+  if (/port is already allocated|address already in use|cannot assign requested address/i.test(body))
+    return 'IP-Adresse oder Port nicht verfügbar. Bitte die Bindung auf dem Docker-Host prüfen.'
   if (status === 401 || status === 403 || /unauthorized|denied|authentication required/i.test(body))
     return 'Registry verweigert den Zugriff. Zugang prüfen.'
   if (status === 429 || /toomanyrequests|rate limit/i.test(body))
@@ -189,6 +191,15 @@ export const docker = {
   pause: (id: string) => request('/containers/' + esc(id) + '/pause', 'POST'),
   unpause: (id: string) => request('/containers/' + esc(id) + '/unpause', 'POST'),
   remove: (id: string) => request('/containers/' + esc(id), 'DELETE'),
+  createNetwork: (name: string, labels: Record<string, string>) =>
+    request<{ Id: string }>('/networks/create', 'POST', {
+      Name: name,
+      Driver: 'bridge',
+      Labels: labels,
+    }),
+  removeNetwork: (id: string) => request('/networks/' + esc(id), 'DELETE'),
+  // Only for new Store containers. Docker retains all named volumes and bind mounts.
+  discard: (id: string) => request('/containers/' + esc(id) + '?force=1&v=1', 'DELETE'),
 }
 
 export function isSelf(c: Listed) {

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import helmet from 'helmet'
 import { z } from 'zod'
 import { auth, admin } from './auth.ts'
+import { installSchema } from './apps.ts'
 import { Telemetry, telemetryRouter } from './telemetry.ts'
 import { Monitor } from './monitor.ts'
 import { startSchema } from './schedule.ts'
@@ -71,6 +72,7 @@ app.get('/api/state', (_, res) => {
   const canEdit = res.locals.user.role === 'admin'
   const folderView = readFolders(monitor.containers)
   res.json({
+    store: canEdit ? monitor.store : undefined,
     settings: settings(),
     folderView,
     containers: monitor.effective(folderView),
@@ -94,6 +96,10 @@ app.get('/api/state', (_, res) => {
   } satisfies Snapshot)
 })
 app.use('/api', admin)
+app.post('/api/store/install', (req, res) => {
+  monitor.requestApp(installSchema.parse(req.body), res.locals.user.name)
+  res.status(202).json({ ok: true })
+})
 app.post('/api/history/clear', (req, res) => {
   z.object({ confirm: z.literal(true) }).parse(req.body)
   clearHistory()
@@ -137,8 +143,8 @@ app.post('/api/settings', (req, res) => {
 const containerId = z.string().regex(/^[a-f0-9]{64}$/)
 app.post('/api/check', (req, res) => {
   const { id } = z.object({ id: containerId.optional() }).parse(req.body)
-  if (monitor.checking || monitor.restarting)
-    throw new Problem('Eine Prüfung oder ein Neustart läuft bereits.', 409)
+  if (monitor.checking || monitor.restarting || monitor.store.active)
+    throw new Problem('Eine Prüfung, Installation oder ein Neustart läuft bereits.', 409)
   if (id && monitor.effective().some((c) => c.id === id && c.updatePhase))
     throw new Problem('Dieser Container wird gerade aktualisiert.', 409)
   monitor.run('manual', id).catch((e) => {

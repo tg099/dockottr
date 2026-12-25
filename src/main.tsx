@@ -10,6 +10,7 @@ import {
   Ellipsis,
   Activity,
   Boxes,
+  Store,
   Network,
   ScrollText,
   X,
@@ -38,8 +39,10 @@ import { Notifications, UserView, UserEditor, ChannelEditor } from './admin.tsx'
 import { Otter } from './otter.tsx'
 import { Containers, Networks, Logs } from './containers.tsx'
 import { Statistics } from './statistics.tsx'
+import { AppStore, InstallApp } from './apps.tsx'
 import './styles.css'
 import './monitoring.css'
+import './apps.css'
 
 function Login({ setup, ready }: { setup: boolean; ready: () => Promise<void> }) {
   return (
@@ -70,6 +73,8 @@ function Login({ setup, ready }: { setup: boolean; ready: () => Promise<void> })
 function EditorView({ editor }: { editor: Editor }) {
   const { run } = useApp()
   switch (editor.kind) {
+    case 'install':
+      return <InstallApp app={editor.app} />
     case 'update-all':
       return <UpdateAll targets={editor.targets} />
     case 'details':
@@ -109,6 +114,7 @@ const pages = [
   ['containers', 'Container', Boxes, Containers, false],
   ['statistics', 'Statistik', Activity, Statistics, false],
   ['networks', 'Netzwerke', Network, Networks, false],
+  ['store', 'Store', Store, AppStore, true],
   ['logs', 'Live-Logs', ScrollText, Logs, true],
   ['rules', 'Prüfregeln', ListFilter, Rules, true],
   ['history', 'Verlauf', History, HistoryView, false],
@@ -399,9 +405,10 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
               {error || 'Docker ist nicht erreichbar. Die Anzeige kann veraltet sein.'}
             </div>
           )}
-          {data.busy && !data.installing && current[0] !== 'overview' && (
-            <div className="notice">{data.busy}</div>
-          )}
+          {data.busy &&
+            !data.installing &&
+            current[0] !== 'overview' &&
+            !(current[0] === 'store' && data.store?.active) && <div className="notice">{data.busy}</div>}
           <View key={page} />
         </div>
       </main>
