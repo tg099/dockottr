@@ -13,6 +13,8 @@ DockOttr zeigt dir, welche Docker-Container laufen, wie viel Leistung sie brauch
 
 Das Image `ghcr.io/tg099/dockottr:latest` ist für Linux auf AMD64 gebaut. DockOttr verwendet die Docker Engine API 1.47, lauscht intern auf HTTP-Port 8080 und benötigt ein für UID 1000 beschreibbares Verzeichnis unter `/data`.
 
+Mit `latest` erhältst du den letzten erfolgreichen Build von `main`. Für eine feste [Version](https://github.com/tg099/dockottr/releases) verwende die Versionsnummer ohne vorangestelltes `v`, zum Beispiel `ghcr.io/tg099/dockottr:0.1.0`.
+
 > [!IMPORTANT]
 > Über den [Docker-Socket](https://docs.docker.com/engine/security/) hat DockOttr administrativen Zugriff auf deinen Host. Beschränke den Zugriff auf vertrauenswürdige Personen. Ohne `SETUP_CIDR` kann jeder, der die Oberfläche erreicht, das erste Administratorkonto anlegen.
 
@@ -258,7 +260,7 @@ Bei Aktionen für einen einzelnen Container zeigt DockOttr das Icon mit einem kl
 
 Verwende Node.js 24.14 oder neuer. `npm ci`, `npm test` und `npm run build` installieren, testen und bauen die App. `HOST=127.0.0.1 npm start` startet Backend und gebaute Oberfläche. Für die Entwicklung kann parallel `npm run dev` laufen. Lokale Daten landen in `data/`. Ohne Docker-Socket bleibt der Server erreichbar und zeigt die Engine als offline an.
 
-GitHub Actions testet bei jedem Push die App, startet das gebaute Image und prüft Austausch und Wiederherstellung an einem temporären Container auf dem Runner. Erfolgreiche Builds erhalten einen Tag aus dem Commit-Hash. Der aktuelle Stand von `main` erhält zusätzlich `latest`. Der Workflow ändert keine laufende Installation.
+GitHub Actions testet bei jedem Push auf einen Branch die App, startet das gebaute Image und prüft Austausch und Wiederherstellung an einem temporären Container auf dem Runner. Erfolgreiche Builds erhalten den Tag `sha-<Commit>`. Nach erfolgreichem Build veröffentlicht ein Git-Tag wie `v0.1.0` dasselbe Image unter der Versionsnummer. Sie muss mit der Version in `package.json` übereinstimmen. Der Workflow ändert keine laufende Installation.
 
 ## Lizenz
 
