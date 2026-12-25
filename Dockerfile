@@ -12,7 +12,7 @@ RUN mkdir /data && chown node:node /data
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY server ./server
-COPY package.json shared.ts ./
+COPY LICENSE package.json shared.ts ./
 LABEL io.dockottr.self="true"
 USER node
 EXPOSE 8080

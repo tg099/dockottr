@@ -1,18 +1,21 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import type { Engine, Inspect, Listed } from '../server/docker.ts'
 import type { AppInstall } from '../server/apps.ts'
+import { mountPoints, safeDirectory } from '../server/scan-drives.ts'
 import { privateAddress } from '../shared.ts'
 
 const dir = mkdtempSync(tmpdir() + '/dockottr-apps-')
 process.env.DATA_DIR = dir
 delete process.env.STORE_ROOT
 delete process.env.STORE_MEDIA_ROOT
+delete process.env.STORE_DRIVES
 const { db, get, set, events } = await import('../server/store.ts')
 const { docker } = await import('../server/docker.ts')
-const { installSchema, inventory, installApp, recoverInstall } = await import('../server/apps.ts')
+const { installSchema, inventory, installApp, recoverInstall, checkInstall } =
+  await import('../server/apps.ts')
 const { Monitor } = await import('../server/monitor.ts')
 after(() => {
   db.close()
@@ -45,6 +48,11 @@ type Created = {
     Binds?: string[]
     PortBindings?: object
     LogConfig?: { Type: string }
+    RestartPolicy?: { Name: string }
+    Memory?: number
+    NanoCpus?: number
+    Mounts?: object[]
+    ReadonlyRootfs?: boolean
   }
 }
 function engine(...existing: Listed[]) {
@@ -111,9 +119,43 @@ test('store accepts only private host addresses, valid app accounts and fixed te
       { account: 'bad input' },
       { binds: ['/:/data'] },
       { HostConfig: { Privileged: true } },
+      { storage: { raw: { root: '/mnt/fast' } } },
+      { storage: { postgres: { root: '/' } } },
+      { storage: { media: { root: '', folder: 'other' } } },
+      ...[
+        '.',
+        '..',
+        '../out',
+        '/etc',
+        'abc/../etc',
+        'a:b',
+        'a\\b',
+        'abc/',
+        'a//b',
+        'foo\n',
+        '.hidden',
+        'a/..',
+        'a/.private',
+        'x'.repeat(161),
+      ].map((folder) => ({ storage: { media: { root: '/mnt/fast', folder } } })),
+      ...['/mnt/fast:/etc', 'relative', '/mnt/../etc', '/mnt/fast/../data', '/mnt/test\0'].map(
+        (root) => ({ storage: { config: { root } } }),
+      ),
+      { restart: 'custom' },
+      { cpu: 0 },
+      { cpu: 2.33 },
+      { memory: 10 },
+      { memory: 1024.5 },
+      { timeZone: 'UTC\nBAD=value' },
+      { timeZone: 'Neverland' },
     ])
       assert.ok(!installSchema.safeParse({ ...input, ...bad }).success)
   }
+})
+test('only Nextcloud interprets an initial password hyphen as an installer option', () => {
+  const password = '-starts-with-hyphen'
+  assert.throws(() => installSchema.parse({ ...nextcloud, password }), /Bindestrich/)
+  assert.equal(installSchema.parse({ ...immich, password }).password, password)
 })
 test('recognizes existing apps by image and only links managed web ports', () => {
   const existing = inventory([
@@ -276,4 +318,238 @@ test('reserves the engine before the first await and refreshes the store on comp
   assert.equal(monitor.store.active, undefined)
   assert.ok(monitor.store.existing.nextcloud?.managed)
   assert.ok(!JSON.stringify([monitor.store, events()]).includes('Sonderzeichen'))
+})
+
+test('mount discovery decodes Linux names and excludes read-only, virtual and unrelated filesystems', () => {
+  const info = String.raw`101 100 8:1 / /mnt/disk1 ro,relatime - xfs /dev/sda1 rw
+102 100 0:4 / /mnt/user ro - fuse.shfs shfs rw,allow_other
+103 100 0:5 / /mnt/user0 ro - fuse.shfs shfs rw
+104 100 0:6 / /mnt/disks/Photo\040Drive ro - ext4 /dev/sdc rw
+105 100 8:2 / /mnt/disk2 ro - ext4 /dev/sdb ro
+106 100 0:3 / /mnt/tmp rw - tmpfs tmpfs rw
+107 100 8:3 / /etc rw - xfs /dev/sdd rw
+108 100 8:4 / /mnt ro - xfs /dev/sde rw`
+  const { points, allMounts } = mountPoints(info)
+  assert.ok(allMounts.has('/mnt/tmp'))
+  assert.deepEqual(
+    [...points],
+    [
+      ['/mnt/disk1', 'xfs'],
+      ['/mnt/user', 'fuse.shfs'],
+      ['/mnt/disks/Photo Drive', 'ext4'],
+    ],
+  )
+})
+
+test('drive checks include the app directory, even for empty subfolders and hidden nested mounts', async () => {
+  const root = mkdtempSync(dir + '/drive-')
+  mkdirSync(root + '/photos')
+  symlinkSync(dir, root + '/photos/immich', 'dir')
+  symlinkSync(dir, root + '/nextcloud', 'dir')
+  const mounts = new Set([root + '/photos/cache'])
+  assert.equal(await safeDirectory(root, 'photos/immich', mounts), false)
+  assert.equal(await safeDirectory(root, 'nextcloud', mounts), false)
+  assert.equal(await safeDirectory(root, 'photos/cache/immich', mounts), false)
+  assert.equal(await safeDirectory(root, 'photos/nextcloud', mounts), true)
+  assert.equal(await safeDirectory(root, 'a'.repeat(160) + '/immich', mounts), true)
+})
+
+const fast = { path: '/mnt/fast', filesystem: 'xfs', total: 1024, free: 768 }
+const user = { path: '/mnt/user', filesystem: 'fuse.shfs', total: 4096, free: 2048 }
+const self = {
+  ...container('dockottr'),
+  Id: process.env.HOSTNAME || '---',
+  Labels: { 'io.dockottr.self': 'true' },
+}
+
+test('storage is restricted to approved roots, with stricter choices for the database', () => {
+  const state = {
+    ...inventory([]),
+    roots: ['/srv/data'],
+    drives: [
+      fast,
+      user,
+      { ...fast, path: '/mnt/remote', filesystem: 'nfs4' },
+      { ...fast, path: '/mnt/full', free: 0 },
+    ],
+  }
+  for (const root of ['/etc', '/mnt/unknown', '/srv/data/subfolder', '/mnt/full'])
+    assert.throws(() => checkInstall(state, { ...immich, storage: { media: { root } } }))
+  assert.throws(() => checkInstall({ ...state, media: '/mnt/full' }, immich), /Speicherplatz/)
+  for (const root of ['/mnt/user', '/mnt/remote', '/srv/data'])
+    assert.throws(
+      () => checkInstall(state, { ...nextcloud, storage: { postgres: { root } } }),
+      /PostgreSQL/,
+    )
+  checkInstall(state, {
+    ...immich,
+    storage: {
+      config: { root: '/srv/data' },
+      media: { root: user.path },
+      postgres: { root: fast.path },
+    },
+  })
+})
+
+test('custom folders, local volumes and runtime options are applied to the intended services', async (t) => {
+  process.env.STORE_DRIVES = '/srv/Files:/srv/Fast/:/srv/Files'
+  process.env.STORE_ROOT = '/srv/Default/'
+  t.after(() => {
+    delete process.env.STORE_DRIVES
+    delete process.env.STORE_ROOT
+  })
+  assert.deepEqual(inventory([]).roots, ['/srv/Default', '/srv/Files', '/srv/Fast'])
+  const { api, created } = engine()
+  await installApp(
+    api,
+    installSchema.parse({
+      ...nextcloud,
+      storage: {
+        media: { root: '/srv/Files', folder: 'Personal data/Documents' },
+        config: { root: '' },
+      },
+      timeZone: 'Europe/Berlin',
+      cpu: 1.5,
+      memory: 2048,
+      restart: 'always',
+    }),
+    () => {},
+  )
+  const web = created.get('nextcloud')!
+  const setup = [...created.entries()].find(([name]) => name.endsWith('-setup'))![1]
+  assert.deepEqual(setup.HostConfig.Binds, web.HostConfig.Binds)
+  assert.equal(setup.HostConfig.RestartPolicy?.Name, 'no')
+  assert.match(
+    web.HostConfig.Binds![1],
+    /^\/srv\/Files\/Personal data\/Documents\/nextcloud\/[a-f0-9]{20}\/files:\/var\/www\/html\/data$/,
+  )
+  assert.match(web.HostConfig.Binds![0], /^dockottr-nextcloud-.+-html:/)
+  assert.match(created.get('nextcloud-redis')!.HostConfig.Binds![0], /^dockottr-nextcloud-.+-redis:/)
+  assert.equal(web.HostConfig.NanoCpus, 1.5e9)
+  assert.equal(web.HostConfig.Memory, 2048 * 1024 ** 2)
+  for (const name of ['nextcloud', 'nextcloud-redis', 'nextcloud-db']) {
+    const service = created.get(name)!
+    assert.equal(service.HostConfig.RestartPolicy?.Name, 'always')
+    assert.ok(service.Env.includes('TZ=Europe/Berlin'))
+    if (name !== 'nextcloud') {
+      assert.equal(service.HostConfig.Memory, undefined)
+      assert.equal(service.HostConfig.NanoCpus, undefined)
+    }
+  }
+})
+
+test('admin discovery isolates the probe and applies separate drives to all Immich mounts', async () => {
+  const { api, created, running } = engine(self)
+  let probes = 0
+  api.helperOutput = async () => {
+    probes++
+    return { drives: [user, fast], invalid: false }
+  }
+  const monitor = new Monitor(api)
+  await monitor.discover()
+  const drives = await monitor.detectDrives()
+  assert.deepEqual(drives, [fast, user])
+  assert.deepEqual(monitor.store.drives, drives)
+  const probe = [...created.values()][0]
+  assert.equal(probe.HostConfig.NetworkMode, 'none')
+  assert.equal(probe.HostConfig.ReadonlyRootfs, true)
+  assert.equal(probe.HostConfig.Binds, undefined)
+  assert.deepEqual(probe.HostConfig.Mounts, [
+    {
+      Type: 'bind',
+      Source: '/mnt',
+      Target: '/mnt',
+      ReadOnly: true,
+      BindOptions: { ReadOnlyForceRecursive: true },
+    },
+  ])
+  assert.equal(running.size, 1)
+  await installApp(
+    api,
+    {
+      ...immich,
+      storage: {
+        media: { root: user.path, folder: 'Photos' },
+        config: { root: fast.path },
+        postgres: { root: fast.path, folder: 'databases' },
+      },
+    },
+    () => {},
+  )
+  assert.equal(probes, 3)
+  const web = created.get('immich')!
+  const key = web.Labels['io.dockottr.install']
+  assert.deepEqual(web.HostConfig.Binds, [
+    '/mnt/user/Photos/immich/' + key + '/library:/data',
+    '/mnt/fast/immich/' + key + '/cache:/cache',
+  ])
+  assert.equal(
+    created.get('immich-machine-learning')!.HostConfig.Binds![0],
+    '/mnt/fast/immich/' + key + '/models:/cache',
+  )
+  assert.equal(
+    created.get('immich-redis')!.HostConfig.Binds![0],
+    '/mnt/fast/immich/' + key + '/redis:/data',
+  )
+  assert.equal(
+    created.get('immich-db')!.HostConfig.Binds![0],
+    '/mnt/fast/databases/immich/' + key + '/postgres:/var/lib/postgresql',
+  )
+  assert.equal(running.size, 5)
+})
+
+test('drive removal during pull aborts before starting services and probe errors release the engine', async () => {
+  const { api, images, running } = engine(self)
+  api.helperOutput = async () => ({ drives: images.length ? [] : [fast], invalid: false })
+  await assert.rejects(
+    installApp(api, { ...immich, storage: { media: { root: fast.path } } }, () => {}),
+    /Speicherort/,
+  )
+  assert.deepEqual([...running.keys()], [self.Id])
+  const monitor = new Monitor(api)
+  await monitor.discover()
+  monitor.store.drives = [fast]
+  api.helperOutput = async () => {
+    throw Error('unavailable')
+  }
+  await assert.rejects(monitor.detectDrives(), /Laufwerke/)
+  assert.equal(monitor.store.drives, undefined)
+  assert.equal(monitor.busy, '')
+  assert.equal(running.size, 1)
+  api.helperOutput = async () => ({ drives: [fast], invalid: true })
+  await assert.rejects(
+    installApp(api, { ...immich, storage: { config: { root: fast.path, folder: 'link' } } }, () => {}),
+    /Verknüpfungen/,
+  )
+  assert.equal(running.size, 1)
+})
+
+test('installed app storage lists volume names and bind paths from the matching installation only', () => {
+  const Labels = { 'io.dockottr.app': 'nextcloud', 'io.dockottr.install': 'first' }
+  const main = {
+    ...container('nextcloud'),
+    Labels,
+    Mounts: [
+      { Type: 'bind', Source: '/mnt/disk1/nextcloud/first/files', Destination: '/var/www/html/data' },
+      {
+        Type: 'volume',
+        Name: 'webdata',
+        Source: '/var/lib/docker/volumes/webdata/_data',
+        Destination: '/var/www/html',
+      },
+    ],
+  }
+  const mounts = inventory([
+    main,
+    { ...main, ...container('other'), Labels: { ...Labels, 'io.dockottr.install': 'other' } },
+    { ...main, ...container('setup'), Labels: { ...Labels, 'io.dockottr.helper': 'true' } },
+  ]).existing.nextcloud?.mounts
+  assert.deepEqual(mounts, [
+    {
+      service: 'nextcloud',
+      source: '/mnt/disk1/nextcloud/first/files',
+      destination: '/var/www/html/data',
+    },
+    { service: 'nextcloud', source: 'webdata', destination: '/var/www/html' },
+  ])
 })

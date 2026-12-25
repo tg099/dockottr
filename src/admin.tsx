@@ -1,3 +1,4 @@
+import { tr, language } from './language.ts'
 import { useState } from 'react'
 import {
   Plus,
@@ -19,7 +20,7 @@ import {
   type PublicChannel,
   type User,
 } from '../shared.ts'
-import { useApp, Modal, Form, Mark, Password } from './ui.tsx'
+import { useApp, Modal, Form, Mark, Password, LanguageOptions } from './ui.tsx'
 
 export function Notifications() {
   const { data, open, run, fail } = useApp()
@@ -28,8 +29,8 @@ export function Notifications() {
     <>
       <header className="page-title">
         <div>
-          <h1>Benachrichtigungen</h1>
-          <p>Wähle für jede Verbindung, welche Meldungen du erhalten möchtest.</p>
+          <h1>{tr('Benachrichtigungen')}</h1>
+          <p>{tr('Wähle für jede Verbindung, welche Meldungen du erhalten möchtest.')}</p>
         </div>
       </header>
       <div className="services">
@@ -47,17 +48,17 @@ export function Notifications() {
       </div>
       <section className="panel">
         <div className="toolbar">
-          <h2>Deine Verbindungen</h2>
+          <h2>{tr('Deine Verbindungen')}</h2>
         </div>
         {!data.channels.length && (
-          <p className="placeholder">Wähle oben einen Dienst aus, um ihn zu verbinden.</p>
+          <p className="placeholder">{tr('Wähle oben einen Dienst aus, um ihn zu verbinden.')}</p>
         )}
         {data.channels.map((c) => {
           const act = (action: string) =>
             run(
               'channels/' + c.id,
               { action },
-              action === 'test' ? 'Testnachricht gesendet.' : 'Verbindung geändert.',
+              action === 'test' ? tr('Testnachricht gesendet.') : tr('Verbindung geändert.'),
             )
           return (
             <div key={c.id} className="listrow">
@@ -65,26 +66,26 @@ export function Notifications() {
               <div className="grow">
                 <h3>{c.name}</h3>
                 <small>
-                  {c.service} · {c.enabled ? 'Aktiv' : 'Pausiert'} ·{' '}
+                  {c.service} · {c.enabled ? tr('Aktiv') : tr('Pausiert')} ·{' '}
                   {c.events.length === notificationEvents.length
-                    ? 'Alle Ereignisse'
+                    ? tr('Alle Ereignisse')
                     : c.events.length === 0
-                      ? 'Nur Testnachrichten'
-                      : `${c.events.length} von ${notificationEvents.length} Ereignissen`}
+                      ? tr('Nur Testnachrichten')
+                      : tr('{} von {} Ereignissen', c.events.length, notificationEvents.length)}
                 </small>
               </div>
               <div className="acts">
                 <button
                   className="icon"
-                  title="Ereignisse auswählen"
-                  aria-label={'Ereignisse auswählen · ' + c.name}
+                  title={tr('Ereignisse auswählen')}
+                  aria-label={tr('Ereignisse auswählen ·') + ' ' + c.name}
                   onClick={() => open({ kind: 'channel', channel: c })}
                 >
                   <Pencil />
                 </button>
                 <button
                   className="icon"
-                  title="Test senden"
+                  title={tr('Test senden')}
                   disabled={!!testing}
                   onClick={() => {
                     test(c.id)
@@ -97,19 +98,19 @@ export function Notifications() {
                 </button>
                 <button
                   className="icon"
-                  title={c.enabled ? 'Pausieren' : 'Aktivieren'}
+                  title={c.enabled ? tr('Pausieren') : tr('Aktivieren')}
                   onClick={() => act('toggle').catch(fail)}
                 >
                   <Power />
                 </button>
                 <button
                   className="icon"
-                  title="Entfernen"
+                  title={tr('Entfernen')}
                   onClick={() =>
                     open({
                       kind: 'confirm',
-                      title: 'Verbindung entfernen?',
-                      description: 'DockOttr löscht die Zugangsdaten für „' + c.name + '“.',
+                      title: tr('Verbindung entfernen?'),
+                      description: tr('DockOttr löscht die Zugangsdaten für „{}“.', c.name),
                       submit: () => act('remove'),
                     })
                   }
@@ -131,27 +132,34 @@ export function ChannelEditor({ channel }: { channel: PublicChannel | PublicChan
     isNew ? [...notificationEvents] : channel.events,
   )
   return (
-    <Modal title={isNew ? channel + ' verbinden' : 'Ereignisse · ' + channel.name}>
+    <Modal title={isNew ? tr('{} verbinden', channel) : tr('Ereignisse ·') + ' ' + channel.name}>
       <Form
-        label={isNew ? 'Verbinden' : 'Speichern'}
+        label={isNew ? tr('Verbinden') : tr('Speichern')}
         submit={(fields) =>
           isNew
             ? run(
                 'channels',
                 { ...fields, service: channel, enabled: true, events },
-                'Dienst hinzugefügt. Über das Papierflieger-Symbol kannst du ihn testen.',
+                tr('Dienst hinzugefügt. Über das Papierflieger-Symbol kannst du ihn testen.'),
               )
             : run(
                 'channels/' + channel.id,
-                { action: 'events', events },
-                'Benachrichtigungen gespeichert.',
+                { action: 'events', events, language: fields.language },
+                tr('Benachrichtigungen gespeichert.'),
               )
         }
       >
         {isNew && <ConnectionFields service={channel} />}
+        <label>
+          {tr('Sprache der Nachrichten')}
+          <select name="language" defaultValue={isNew ? language : (channel.language ?? 'de')}>
+            <LanguageOptions />
+          </select>
+        </label>
         <fieldset className="notification-events">
           <legend>
-            Ereignisse · {events.length} von {notificationEvents.length} ausgewählt
+            {tr('Ereignisse ·')} {events.length} {tr('von')} {notificationEvents.length}{' '}
+            {tr('ausgewählt')}
           </legend>
           {notificationEvents.map((event) => (
             <label key={event} className="switch">
@@ -162,7 +170,7 @@ export function ChannelEditor({ channel }: { channel: PublicChannel | PublicChan
               ) : (
                 <CheckCircle2 className="green" />
               )}
-              <span className="grow">{eventLabels[event]}</span>
+              <span className="grow">{tr(eventLabels[event])}</span>
               <input
                 type="checkbox"
                 checked={events.includes(event)}
@@ -189,7 +197,7 @@ function ConnectionFields({ service }: { service: PublicChannel['service'] }) {
       </label>
       {service !== 'Telegram' && (
         <label>
-          {service === 'Discord' ? 'Webhook-URL' : 'Server-URL'}
+          {service === 'Discord' ? tr('Webhook-URL') : tr('Server-URL')}
           <input
             name="url"
             type={service === 'Discord' ? 'password' : 'url'}
@@ -202,24 +210,24 @@ function ConnectionFields({ service }: { service: PublicChannel['service'] }) {
       )}
       {(service === 'ntfy' || service === 'Telegram') && (
         <label>
-          {service === 'ntfy' ? 'Thema' : 'Chat-ID'}
+          {service === 'ntfy' ? tr('Thema') : tr('Chat-ID')}
           <input name="target" required />
         </label>
       )}
       {service !== 'Discord' && (
         <label>
           {service === 'Telegram'
-            ? 'Bot-Token'
+            ? tr('Bot-Token')
             : service === 'Gotify'
-              ? 'App-Token'
-              : 'Zugriffstoken (optional)'}
+              ? tr('App-Token')
+              : tr('Zugriffstoken (optional)')}
           <input autoComplete="off" type="password" name="secret" required={service !== 'ntfy'} />
         </label>
       )}
       {service === 'ntfy' && (
-        <small>Nutze für private Informationen ein zugriffsgeschütztes Thema.</small>
+        <small>{tr('Nutze für private Informationen ein zugriffsgeschütztes Thema.')}</small>
       )}
-      <small>Zugangsdaten werden nach dem Speichern nicht mehr angezeigt.</small>
+      <small>{tr('Zugangsdaten werden nach dem Speichern nicht mehr angezeigt.')}</small>
     </>
   )
 }
@@ -229,12 +237,12 @@ export function UserView() {
     <>
       <header className="page-title">
         <div>
-          <h1>Benutzer</h1>
-          <p>Verwalte den Zugriff auf DockOttr.</p>
+          <h1>{tr('Benutzer')}</h1>
+          <p>{tr('Verwalte den Zugriff auf DockOttr.')}</p>
         </div>
         <button className="primary" onClick={() => open({ kind: 'user' })}>
           <Plus />
-          Neues Konto
+          {tr('Neues Konto')}
         </button>
       </header>
       <section className="panel">
@@ -246,33 +254,35 @@ export function UserView() {
             <div className="grow">
               <h3>
                 {u.name}
-                {u.id === user.id ? ' (du)' : ''}
+                {u.id === user.id ? ' ' + tr('(du)') : ''}
               </h3>
-              <small>{u.role === 'admin' ? 'Administrator' : 'Lesezugriff'}</small>
+              <small>{u.role === 'admin' ? 'Administrator' : tr('Lesezugriff')}</small>
             </div>
             {u.id === user.id ? (
               <button className="textbtn" onClick={() => open({ kind: 'password' })}>
-                Passwort ändern
+                {tr('Passwort ändern')}
               </button>
             ) : (
               <div className="acts">
                 <button
                   className="icon"
-                  title="Konto bearbeiten"
+                  title={tr('Konto bearbeiten')}
                   onClick={() => open({ kind: 'user', user: u })}
                 >
                   <Pencil />
                 </button>
                 <button
                   className="icon"
-                  title="Konto löschen"
+                  title={tr('Konto löschen')}
                   onClick={() =>
                     open({
                       kind: 'confirm',
-                      title: 'Konto löschen?',
-                      description:
-                        'Das Konto „' + u.name + '“ und alle zugehörigen Sitzungen werden entfernt.',
-                      submit: () => run('users/' + u.id, { remove: true }, 'Konto gelöscht.'),
+                      title: tr('Konto löschen?'),
+                      description: tr(
+                        'Das Konto „{}“ und alle zugehörigen Sitzungen werden entfernt.',
+                        u.name,
+                      ),
+                      submit: () => run('users/' + u.id, { remove: true }, tr('Konto gelöscht.')),
                     })
                   }
                 >
@@ -289,30 +299,30 @@ export function UserView() {
 export function UserEditor({ user }: { user?: User }) {
   const { run } = useApp()
   return (
-    <Modal title={user ? user.name + ' bearbeiten' : 'Neues Konto'}>
+    <Modal title={user ? tr('{} bearbeiten', user.name) : tr('Neues Konto')}>
       <Form
         submit={(fields) =>
           run(
             user ? 'users/' + user.id : 'users',
             { ...fields, password: fields.password || undefined },
-            'Konto gespeichert.',
+            tr('Konto gespeichert.'),
           )
         }
       >
         {!user && (
           <label>
-            Benutzername
+            {tr('Benutzername')}
             <input required name="name" autoComplete="off" minLength={2} maxLength={40} />
           </label>
         )}
         <label>
-          Rolle
+          {tr('Rolle')}
           <select name="role" defaultValue={user?.role || 'viewer'}>
-            <option value="viewer">Lesezugriff</option>
+            <option value="viewer">{tr('Lesezugriff')}</option>
             <option value="admin">Administrator</option>
           </select>
         </label>
-        <Password optional={!!user} label={user ? 'Neues Passwort (optional)' : 'Passwort'} />
+        <Password optional={!!user} label={user ? tr('Neues Passwort (optional)') : tr('Passwort')} />
       </Form>
     </Modal>
   )

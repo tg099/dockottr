@@ -1,3 +1,4 @@
+import { tr, locale, language, msg } from './language.ts'
 import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
@@ -26,7 +27,7 @@ import {
 import { useApp, ContainerMark } from './ui.tsx'
 import { link, param, useLive, usePoll, Updated, LiveStatus } from './live.tsx'
 import { clock, duration, format, timestamp } from './measurements.ts'
-const signals: Record<string, string> = {
+const signals = {
   running: 'Läuft',
   paused: 'Pausiert',
   exited: 'Gestoppt',
@@ -37,6 +38,9 @@ const signals: Record<string, string> = {
   healthy: 'Gesund',
   unhealthy: 'Gestört',
   starting: 'Startet',
+} as const
+function signal(state: string) {
+  return Object.hasOwn(signals, state) ? tr(signals[state as keyof typeof signals]) : state
 }
 function Health({ row }: { row: Runtime }) {
   const state = row.state === 'running' && row.health ? row.health : row.state
@@ -48,18 +52,20 @@ function Health({ row }: { row: Runtime }) {
           'badge ' + (bad ? 'red' : state === 'healthy' || state === 'running' ? 'green' : 'neutral')
         }
       >
-        {signals[state] || state}
+        {signal(state)}
       </span>
       <small>
-        {row.error ||
+        {msg(row.error) ||
           (row.state === 'running' && !row.health
-            ? 'Ohne Healthcheck'
+            ? tr('Ohne Healthcheck')
             : row.oom
-              ? 'RAM erschöpft'
+              ? tr('RAM erschöpft')
               : row.state === 'exited'
                 ? 'Exit ' + (row.exit ?? '–')
                 : row.restarts !== undefined
-                  ? row.restarts + ' Neustarts'
+                  ? row.restarts +
+                    ' ' +
+                    (row.restarts === 1 ? (language === 'en' ? 'restart' : 'Neustart') : tr('Neustarts'))
                   : '')}
       </small>
     </div>
@@ -73,23 +79,20 @@ function Control({ row }: { row: Runtime }) {
   const confirm = (action: Operation) =>
     open({
       kind: 'confirm',
-      title: operations[action] + '?',
-      label: operations[action],
+      title: tr(operations[action]) + '?',
+      label: tr(operations[action]),
       description:
-        'Container „' +
-        row.name +
-        '“' +
-        (action === 'start' || action === 'unpause'
-          ? ' wird ausgeführt.'
-          : ' ist während der Unterbrechung nicht erreichbar.'),
-      submit: () => run('control', { id: row.id, action }, row.name + ' · ' + operations[action]),
+        action === 'start' || action === 'unpause'
+          ? tr('Container „{}“ wird ausgeführt.', row.name)
+          : tr('Container „{}“ ist während der Unterbrechung nicht erreichbar.', row.name),
+      submit: () => run('control', { id: row.id, action }, row.name + ' · ' + tr(operations[action])),
     })
   return (
     <div className="runtime-actions">
       <a
         className="icon"
-        title="Statistik"
-        aria-label={'Statistik · ' + row.name}
+        title={tr('Statistik')}
+        aria-label={tr('Statistik ·') + ' ' + row.name}
         href={link('statistics', row.name)}
       >
         <Activity />
@@ -97,8 +100,8 @@ function Control({ row }: { row: Runtime }) {
       {admin && (
         <a
           className="icon"
-          title="Live-Logs"
-          aria-label={'Live-Logs · ' + row.name}
+          title={tr('Live-Logs')}
+          aria-label={tr('Live-Logs ·') + ' ' + row.name}
           href={link('logs', row.name)}
         >
           <ScrollText />
@@ -112,8 +115,8 @@ function Control({ row }: { row: Runtime }) {
             <button
               key={a}
               className="icon"
-              title={operations[a]}
-              aria-label={operations[a] + ' · ' + row.name}
+              title={tr(operations[a])}
+              aria-label={tr(operations[a]) + ' · ' + row.name}
               disabled={disabled}
               onClick={() => confirm(a)}
             >
@@ -165,7 +168,7 @@ export function Containers() {
                   ?.members.includes(r.name))),
   )
   const value = (r: Runtime) => (sort === 'name' ? 0 : (r.values[sort] ?? -1))
-  rows.sort((a, b) => value(b) - value(a) || a.name.localeCompare(b.name, 'de'))
+  rows.sort((a, b) => value(b) - value(a) || a.name.localeCompare(b.name, locale))
   const primary = sort === 'name' ? 'cpu' : sort
   const secondary = primary === 'ram' ? 'cpu' : 'ram'
   const max = Math.max(1, ...rows.map((r) => r.values[primary] ?? 0))
@@ -173,10 +176,10 @@ export function Containers() {
     <>
       <header className="page-title">
         <div>
-          <h1>Container</h1>
+          <h1>{tr('Container')}</h1>
           <p>
-            {all.filter((r) => r.state === 'running').length} von {all.length} aktiv ·{' '}
-            {all.filter(bad).length} gestört
+            {all.filter((r) => r.state === 'running').length} {tr('von')} {all.length} {tr('aktiv ·')}{' '}
+            {all.filter(bad).length} {tr('gestört')}
           </p>
         </div>
         <Updated data={live.data} />
@@ -189,20 +192,20 @@ export function Containers() {
             <input
               value={query}
               type="search"
-              aria-label="Container suchen"
-              placeholder="Container suchen …"
+              aria-label={tr('Container suchen')}
+              placeholder={tr('Container suchen …')}
               onChange={(e) => filter(e.target.value)}
             />
           </div>
           <select
             value={scope}
-            aria-label="Status und Ordner"
+            aria-label={tr('Status und Ordner')}
             onChange={(e) => setScope(e.target.value)}
           >
-            <option value="">Alle Container</option>
-            <option value="running">Aktiv</option>
-            <option value="off">Inaktiv</option>
-            <option value="bad">Gestört</option>
+            <option value="">{tr('Alle Container')}</option>
+            <option value="running">{tr('Aktiv')}</option>
+            <option value="off">{tr('Inaktiv')}</option>
+            <option value="bad">{tr('Gestört')}</option>
             {data.folderView.folders.map((f) => (
               <option key={f.id} value={'folder:' + f.id}>
                 {f.name}
@@ -210,25 +213,25 @@ export function Containers() {
             ))}
           </select>
           <select
-            aria-label="Ressourcen-Ranking"
+            aria-label={tr('Ressourcen-Ranking')}
             value={sort}
             onChange={(e) => rank(e.target.value as typeof sort)}
           >
-            <option value="name">Name · A bis Z</option>
+            <option value="name">{tr('Name · A bis Z')}</option>
             {ranks.map((k) => (
               <option key={k} value={k}>
-                Top · {metrics[k][0]}
+                Top · {tr(metrics[k][0])}
               </option>
             ))}
           </select>
         </div>
         <div className="runtime-row runtime-title">
-          <span>Name / Laufzeit</span>
+          <span>{tr('Name / Laufzeit')}</span>
           <span>Status</span>
-          <span>{metrics[primary][0]}</span>
-          <span>{metrics[secondary][0]}</span>
-          <span>Netzwerk</span>
-          <span>Aktionen</span>
+          <span>{tr(metrics[primary][0])}</span>
+          <span>{tr(metrics[secondary][0])}</span>
+          <span>{tr('Netzwerk')}</span>
+          <span>{tr('Aktionen')}</span>
         </div>
         {rows.map((r, i) => {
           const c = lookup.get(r.id)
@@ -241,21 +244,21 @@ export function Containers() {
                   <strong title={r.name}>{r.name}</strong>
                   <small title={r.started ? timestamp(r.started) : ''}>
                     {r.state === 'running' && r.started
-                      ? 'Seit ' + duration((live.data?.time || Date.now()) - r.started)
-                      : signals[r.state]}
+                      ? tr('Seit') + ' ' + duration((live.data?.time || Date.now()) - r.started)
+                      : signal(r.state)}
                   </small>
                 </span>
               </a>
               <Health row={r} />
               <div className="rank-value">
-                <small>{metrics[primary][0]}</small>
+                <small>{tr(metrics[primary][0])}</small>
                 {format(primary, r.values[primary])}
                 <div>
                   <i style={{ width: (100 * (r.values[primary] ?? 0)) / max + '%' }} />
                 </div>
               </div>
               <div className="rank-value">
-                <small>{metrics[secondary][0]}</small>
+                <small>{tr(metrics[secondary][0])}</small>
                 {format(secondary, r.values[secondary])}
               </div>
               <div className="net-rates">
@@ -272,11 +275,12 @@ export function Containers() {
             </div>
           )
         })}
-        {!rows.length && <p className="monitor-empty">Keine passenden Container.</p>}
+        {!rows.length && <p className="monitor-empty">{tr('Keine passenden Container.')}</p>}
       </section>
       <p className="monitor-note">
-        100 % CPU entsprechen einem Kern. Der Balken zeigt den Anteil am höchsten Wert der Auswahl. Die
-        Laufzeit beginnt beim letzten Start.
+        {tr(
+          '100 % CPU entsprechen einem Kern. Der Balken zeigt den Anteil am höchsten Wert der Auswahl. Die Laufzeit beginnt beim letzten Start.',
+        )}
       </p>
     </>
   )
@@ -310,6 +314,7 @@ export function Networks() {
         matches(n.name + ' ' + (n.net?.subnets.join(' ') ?? '')) ||
         n.members.some((m) => matches(m.r.name + ' ' + m.ip?.ip + ' ' + m.ip?.v6)),
     )
+  const bindingCount = published.filter((x) => x.p.PublicPort).length
   const filtered = published.filter(({ p, r }) =>
     matches([r.name, p.IP, p.PublicPort, p.PrivatePort, p.Type].join(' ')),
   )
@@ -317,10 +322,10 @@ export function Networks() {
     <>
       <header className="page-title">
         <div>
-          <h1>Netzwerke</h1>
+          <h1>{tr('Netzwerke')}</h1>
           <p>
-            {names.size} {names.size === 1 ? 'Netz oder Modus' : 'Netze und Modi'} ·{' '}
-            {published.filter((x) => x.p.PublicPort).length} Portbindungen
+            {names.size} {names.size === 1 ? tr('Netz oder Modus') : tr('Netze und Modi')} ·{' '}
+            {bindingCount} {bindingCount === 1 ? tr('Portbindung') : tr('Portbindungen')}
           </p>
         </div>
         <Updated data={live.data} />
@@ -330,7 +335,7 @@ export function Networks() {
         <div className="segments">
           <button aria-pressed={!ports} onClick={() => show(false)}>
             <Network />
-            Netzwerke
+            {tr('Netzwerke')}
           </button>
           <button aria-pressed={ports} onClick={() => show(true)}>
             <Radio />
@@ -341,8 +346,8 @@ export function Networks() {
           <Search />
           <input
             type="search"
-            aria-label="Netze und Ports durchsuchen"
-            placeholder="Name, IP oder Port …"
+            aria-label={tr('Netze und Ports durchsuchen')}
+            placeholder={tr('Name, IP oder Port …')}
             value={query}
             onChange={(e) => filter(e.target.value)}
           />
@@ -352,9 +357,9 @@ export function Networks() {
         <section className="panel">
           <div className="port-row runtime-title">
             <span>Container</span>
-            <span>Host-IP</span>
-            <span>Host-Port</span>
-            <span>Container-Port</span>
+            <span>{tr('Host-IP')}</span>
+            <span>{tr('Host-Port')}</span>
+            <span>{tr('Container-Port')}</span>
           </div>
           {filtered.map(({ p, r }, i) => (
             <div className="port-row" key={i}>
@@ -363,13 +368,13 @@ export function Networks() {
                 {r.name}
               </a>
               <code>{p.IP || '–'}</code>
-              <span>{p.PublicPort ?? 'Intern'}</span>
+              <span>{p.PublicPort ?? tr('Intern')}</span>
               <strong>
                 {p.PrivatePort}/{p.Type}
               </strong>
             </div>
           ))}
-          {!filtered.length && <p className="monitor-empty">Keine passenden Ports gemeldet.</p>}
+          {!filtered.length && <p className="monitor-empty">{tr('Keine passenden Ports gemeldet.')}</p>}
         </section>
       ) : (
         <div className="network-grid">
@@ -381,9 +386,9 @@ export function Networks() {
                 <span className="count">{members.length}</span>
               </h2>
               <p>
-                {[net?.driver, ...(net?.subnets ?? []), net?.internal ? 'Intern' : '']
+                {[net?.driver, ...(net?.subnets ?? []), net?.internal ? tr('Intern') : '']
                   .filter(Boolean)
-                  .join(' · ') || 'Netzwerkmodus'}
+                  .join(' · ') || tr('Netzwerkmodus')}
               </p>
               {members.map(({ r, ip }) => (
                 <a className="network-member" key={r.name} href={link('containers', r.name)}>
@@ -397,15 +402,16 @@ export function Networks() {
                   </span>
                 </a>
               ))}
-              {!members.length && <small>Keine Container verbunden</small>}
+              {!members.length && <small>{tr('Keine Container verbunden')}</small>}
             </section>
           ))}
-          {!nets.length && <p>Keine passenden Netzwerke.</p>}
+          {!nets.length && <p>{tr('Keine passenden Netzwerke.')}</p>}
         </div>
       )}
       <p className="monitor-note">
-        Docker meldet veröffentlichte und interne Ports. Dienste im Host-Netz können weitere Ports
-        verwenden.
+        {tr(
+          'Docker meldet veröffentlichte und interne Ports. Dienste im Host-Netz können weitere Ports verwenden.',
+        )}
       </p>
     </>
   )
@@ -434,9 +440,10 @@ export function Logs() {
     <>
       <header className="page-title">
         <div>
-          <h1>Live-Logs</h1>
+          <h1>{tr('Live-Logs')}</h1>
           <p>
-            {lines.length} Zeilen · {pause ? 'Angehalten' : 'Aktualisierung jede Sekunde'}
+            {lines.length} {lines.length === 1 ? tr('Zeile ·') : tr('Zeilen ·')}{' '}
+            {pause ? tr('Angehalten') : tr('Aktualisierung jede Sekunde')}
           </p>
         </div>
         <button
@@ -450,12 +457,12 @@ export function Logs() {
           {pause ? (
             <>
               <Play />
-              Fortsetzen
+              {tr('Fortsetzen')}
             </>
           ) : (
             <>
               <Pause />
-              Anhalten
+              {tr('Anhalten')}
             </>
           )}
         </button>
@@ -463,7 +470,7 @@ export function Logs() {
       <section className="panel">
         <div className="observability-tools log-tools">
           <select
-            aria-label="Log-Container"
+            aria-label={tr('Log-Container')}
             value={name}
             onChange={(e) => {
               select(e.target.value)
@@ -471,7 +478,11 @@ export function Logs() {
               setStream('')
             }}
           >
-            {!id && name && <option value={name}>{name} · Nicht verfügbar</option>}
+            {!id && name && (
+              <option value={name}>
+                {name} {tr('· Nicht verfügbar')}
+              </option>
+            )}
             {data.containers.map((c) => (
               <option value={c.name} key={c.name}>
                 {c.name}
@@ -482,20 +493,20 @@ export function Logs() {
             <Search />
             <input
               type="search"
-              placeholder="Suche …"
-              aria-label="Logs durchsuchen"
+              placeholder={tr('Suche …')}
+              aria-label={tr('Logs durchsuchen')}
               value={search}
               onChange={(e) => query(e.target.value)}
             />
           </div>
-          <select aria-label="Ausgabe" value={stream} onChange={(e) => setStream(e.target.value)}>
-            <option value="">Alle Ausgaben</option>
+          <select aria-label={tr('Ausgabe')} value={stream} onChange={(e) => setStream(e.target.value)}>
+            <option value="">{tr('Alle Ausgaben')}</option>
             <option>stdout</option>
             <option>stderr</option>
             <option>tty</option>
           </select>
           <select
-            aria-label="Zeilen"
+            aria-label={tr('Zeilen')}
             value={tail}
             onChange={(e) => {
               setTail(+e.target.value)
@@ -504,7 +515,7 @@ export function Logs() {
           >
             {[20, 50, 200, 500, 1000].map((n) => (
               <option value={n} key={n}>
-                {n} Zeilen
+                {n} {language === 'en' ? 'lines' : 'Zeilen'}
               </option>
             ))}
           </select>
@@ -512,10 +523,10 @@ export function Logs() {
         {poll.error && (
           <div className="notice red">
             <CircleAlert />
-            {poll.error}
+            {msg(poll.error)}
           </div>
         )}
-        <div className="log-lines" ref={ref} tabIndex={0} aria-label="Docker-Logausgabe">
+        <div className="log-lines" ref={ref} tabIndex={0} aria-label={tr('Docker-Logausgabe')}>
           {lines.map(({ stream, text }, i) => {
             const t = Date.parse(text.split(' ')[0])
             return (
@@ -531,16 +542,16 @@ export function Logs() {
           {!lines.length &&
             !poll.error &&
             (!id
-              ? 'Container nicht verfügbar'
+              ? tr('Container nicht verfügbar')
               : poll.data || pause
-                ? 'Keine passenden Zeilen.'
-                : 'Lade Logs …')}
+                ? tr('Keine passenden Zeilen.')
+                : tr('Lade Logs …'))}
         </div>
         <div className="log-bottom">
-          <small>Nur für Administratoren · Keine Archivierung</small>
+          <small>{tr('Nur für Administratoren · Keine Archivierung')}</small>
           <label className="inline">
             <input type="checkbox" checked={follow} onChange={(e) => scroll(e.target.checked)} />
-            Automatisch scrollen
+            {tr('Automatisch scrollen')}
           </label>
         </div>
       </section>

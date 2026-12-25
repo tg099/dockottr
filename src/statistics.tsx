@@ -1,3 +1,4 @@
+import { msg, tr, locale, language } from './language.ts'
 import { useState, useMemo, useId } from 'react'
 import {
   Activity,
@@ -37,7 +38,7 @@ import {
 } from './measurements.ts'
 const hour = 3600000,
   day = 24 * hour
-const ranges: [string, number][] = [
+const ranges = [
   ['5 Min.', 300000],
   ['1 Std.', hour],
   ['6 Std.', 6 * hour],
@@ -46,10 +47,12 @@ const ranges: [string, number][] = [
   ['30 Tage', 30 * day],
   ['1 Jahr', 365 * day],
   ['2 Jahre', 730 * day],
-]
+] as const
 const keys = Object.keys(metrics) as Metric[]
 const display = (n: string) =>
-  n === '@total' ? 'Alle Container' : n.replace('@disk/', 'Laufwerk · ').replace('@gpu/', 'GPU · ')
+  n === '@total'
+    ? tr('Alle Container')
+    : n.replace('@disk/', tr('Laufwerk ·') + ' ').replace('@gpu/', 'GPU · ')
 function options(item: string) {
   return keys.filter((k) =>
     item.startsWith('@disk/')
@@ -65,7 +68,7 @@ function timeLabel(t: number, range: number) {
   const d = new Date(t)
   if (range <= hour) return clock(t)
   if (range <= day) return clock(t).slice(0, 5)
-  return d.toLocaleDateString('de-DE', {
+  return d.toLocaleDateString(locale, {
     day: '2-digit',
     month: '2-digit',
     ...(range > 365 * day ? { year: '2-digit' } : {}),
@@ -118,10 +121,10 @@ function Graph({
           Ø <b>{format(metric, summary.mean)}</b>
         </span>
         <span>
-          Min. <b>{format(metric, summary.low)}</b>
+          {tr('Min.')} <b>{format(metric, summary.low)}</b>
         </span>
         <span>
-          Max. <b>{format(metric, summary.peak?.[3])}</b>
+          {tr('Max.')} <b>{format(metric, summary.peak?.[3])}</b>
         </span>
         {compare && (
           <span className="compare-key">
@@ -148,12 +151,12 @@ function Graph({
           }}
           tabIndex={0}
           role="slider"
-          aria-label="Messzeitpunkt"
+          aria-label={tr('Messzeitpunkt')}
           aria-valuemin={from}
           aria-valuemax={until}
           aria-valuenow={time ?? until}
           aria-valuetext={
-            nearest ? timestamp(nearest.t) + ' · ' + format(metric, nearest.v) : 'Keine Messung'
+            nearest ? timestamp(nearest.t) + ' · ' + format(metric, nearest.v) : tr('Keine Messung')
           }
           onKeyDown={(e) => {
             if (e.key === 'Escape') seek(undefined)
@@ -205,7 +208,9 @@ function Graph({
               {nearest ? (
                 <>
                   <strong>{format(metric, nearest.v)}</strong>
-                  <small>Spitze · {format(metric, nearest.stat[3])}</small>
+                  <small>
+                    {tr('Spitze ·')} {format(metric, nearest.stat[3])}
+                  </small>
                   {match && (
                     <small>
                       {display(compare)} · {format(metric, match.v)}
@@ -213,15 +218,15 @@ function Graph({
                   )}
                 </>
               ) : (
-                'Messlücke'
+                tr('Messlücke')
               )}
             </div>
           )}
         </div>
       </div>
       <small>
-        {number(summary.n, 0)} Messungen · Raster {duration(step)} · Die senkrechten Linien zeigen
-        Minimum und Maximum.
+        {number(summary.n, 0)} {tr('Messungen · Raster')} {duration(step)}{' '}
+        {tr('· Die senkrechten Linien zeigen Minimum und Maximum.')}
       </small>
     </>
   )
@@ -236,24 +241,26 @@ function Heatmap({ series, k }: { series: Series; k: Metric }) {
     cell.count += p.stat[1]
   }
   const high = Math.max(0, ...cells.map((c) => c.sum / (c.count || 1)))
-  const weekdays = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
+  const weekdays = [tr('Mo'), tr('Di'), tr('Mi'), tr('Do'), tr('Fr'), tr('Sa'), tr('So')]
   const label = (index: number) => {
     const c = cells[index]
     return (
       weekdays[Math.floor(index / 24)] +
       ' · ' +
       (index % 24) +
-      ' Uhr · ' +
-      (c.count ? format(k, c.sum / c.count) : 'Keine Messung')
+      (language === 'en' ? ':00 · ' : ' Uhr · ') +
+      (c.count ? format(k, c.sum / c.count) : tr('Keine Messung'))
     )
   }
   return (
     <section className="panel monitor-panel">
       <h2>
         <CalendarDays />
-        Auslastungs-Heatmap
+        {tr('Auslastungs-Heatmap')}
       </h2>
-      <p>{metrics[k][0]} · Mittelwerte nach Wochentag und Ortszeit</p>
+      <p>
+        {tr(metrics[k][0])} {tr('· Mittelwerte nach Wochentag und Ortszeit')}
+      </p>
       <div className="heatmap">
         <span />
         {Array.from({ length: 24 }, (_, i) => (
@@ -282,7 +289,7 @@ function Heatmap({ series, k }: { series: Series; k: Metric }) {
       <small>
         {selected !== undefined
           ? label(selected)
-          : 'Intensivere Farben markieren höhere Werte. Leerflächen haben keine Daten.'}
+          : tr('Intensivere Farben markieren höhere Werte. Leerflächen haben keine Daten.')}
       </small>
     </section>
   )
@@ -314,89 +321,107 @@ function Analysis({
       <section className="panel monitor-panel">
         <h2>
           <Zap />
-          Lastspitzen
+          {tr('Lastspitzen')}
         </h2>
-        <p>{metrics[k][0]} · Höchste Werte je Zeitabschnitt</p>
+        <p>
+          {tr(metrics[k][0])} {tr('· Höchste Werte je Zeitabschnitt')}
+        </p>
         {peaks.map((p) => (
           <div key={p.t} className="stat-line">
             <span>{timestamp(p.stat[4])}</span>
             <strong>{format(k, p.stat[3])}</strong>
           </div>
         ))}
-        <h3>Anomalien</h3>
+        <h3>{tr('Anomalien')}</h3>
         <p>
           {data.length < 31
-            ? 'Mindestens 31 Zeitabschnitte erforderlich.'
+            ? tr('Mindestens 31 Zeitabschnitte erforderlich.')
             : anomalies.length
               ? anomalies.length +
-                ' auffällige Mittelwerte. Stärkste Abweichung am ' +
+                ' ' +
+                tr('auffällige Mittelwerte. Stärkste Abweichung am') +
+                ' ' +
                 timestamp(anomalies[0].t) +
-                ' mit ' +
+                ' ' +
+                tr('mit') +
+                ' ' +
                 format(k, anomalies[0].v) +
                 '.'
-              : 'Keine auffälligen Ausschläge im Zeitraum.'}
+              : tr('Keine auffälligen Ausschläge im Zeitraum.')}
         </p>
       </section>
       <section className="panel monitor-panel">
         <h2>
           <ChartNoAxesCombined />
-          Zusammenhang
+          {tr('Zusammenhang')}
         </h2>
         <p>
-          {metrics[k][0]} und{' '}
-          {compare ? display(compare) + ' · ' + metrics[k][0] : metrics[correlationKey][0]}
+          {tr(metrics[k][0])} {tr('und')}{' '}
+          {compare ? display(compare) + ' · ' + tr(metrics[k][0]) : tr(metrics[correlationKey][0])}
         </p>
         {corr ? (
           <>
             <div className="stat-line">
-              <span>Pearson · {corr.n} Wertepaare</span>
+              <span>
+                Pearson · {corr.n} {tr('Wertepaare')}
+              </span>
               <strong>{number(corr.r, 3)}</strong>
             </div>
             <p>
               {Math.abs(corr.r) < 0.35
-                ? 'Geringer linearer Zusammenhang'
+                ? tr('Geringer linearer Zusammenhang')
                 : corr.r > 0
-                  ? 'Tendenziell gleichläufig'
-                  : 'Tendenziell gegenläufig'}
-              . Eine Korrelation erklärt keine Ursache.
+                  ? tr('Tendenziell gleichläufig')
+                  : tr('Tendenziell gegenläufig')}
+              {tr('. Eine Korrelation erklärt keine Ursache.')}
             </p>
           </>
         ) : (
-          <p>Mindestens zehn gemeinsame Zeitpunkte mit schwankenden Werten erforderlich.</p>
+          <p>{tr('Mindestens zehn gemeinsame Zeitpunkte mit schwankenden Werten erforderlich.')}</p>
         )}
-        <h3>Prognose · {metrics[k][0]}</h3>
+        <h3>
+          {tr('Prognose ·')} {tr(metrics[k][0])}
+        </h3>
         <p>
           {prediction && !['up', 'healthy'].includes(k)
             ? prediction.fit >= 0.5
               ? 'In ' +
                 duration(prediction.horizon) +
-                ' etwa ' +
+                ' ' +
+                tr('etwa') +
+                ' ' +
                 format(k, prediction.projected) +
-                ' bei gleichbleibendem Trend (R² ' +
+                ' ' +
+                tr('bei gleichbleibendem Trend (R²') +
+                ' ' +
                 number(prediction.fit, 2) +
                 ').'
-              : 'Kein verlässlicher linearer Trend.'
-            : 'Ab 20 Werten über mindestens 30 Minuten für Ressourcen verfügbar.'}
+              : tr('Kein verlässlicher linearer Trend.')
+            : tr('Ab 20 Werten über mindestens 30 Minuten für Ressourcen verfügbar.')}
         </p>
       </section>
       {points(s, 'ram').length > 0 && (
         <section className="panel monitor-panel">
           <h2>
             <MemoryStick />
-            Speicherentwicklung
+            {tr('Speicherentwicklung')}
           </h2>
           <div className="stat-line">
-            <span>Änderung der Schreibschicht</span>
+            <span>{tr('Änderung der Schreibschicht')}</span>
             <strong>{change === undefined ? '–' : (change > 0 ? '+' : '') + bytes(change)}</strong>
           </div>
-          <p>Docker meldet die Größe alle 15 Minuten. Volumes und Bind-Mounts sind ausgenommen.</p>
-          <h3>Memory-Leak-Erkennung</h3>
+          <p>
+            {tr('Docker meldet die Größe alle 15 Minuten. Volumes und Bind-Mounts sind ausgenommen.')}
+          </p>
+          <h3>{tr('Memory-Leak-Erkennung')}</h3>
           <p>
             {stats.leak
-              ? 'Verdacht auf Speicherleck. Der aktive RAM steigt anhaltend. Prüfe Last, Cache und Neustarts.'
+              ? tr(
+                  'Verdacht auf Speicherleck. Der aktive RAM steigt anhaltend. Prüfe Last, Cache und Neustarts.',
+                )
               : enough
-                ? 'Kein anhaltender Anstieg nach den Prüfkriterien.'
-                : 'Für eine Auswertung mindestens eine Stunde beobachten.'}
+                ? tr('Kein anhaltender Anstieg nach den Prüfkriterien.')
+                : tr('Für eine Auswertung mindestens eine Stunde beobachten.')}
           </p>
         </section>
       )}
@@ -404,27 +429,29 @@ function Analysis({
         <section className="panel monitor-panel">
           <h2>
             <Lightbulb />
-            Ressourcenempfehlung
+            {tr('Ressourcenempfehlung')}
           </h2>
           {stats.ramTarget !== undefined ? (
             <>
               <div className="stat-line">
-                <span>RAM mit Reserve</span>
+                <span>{tr('RAM mit Reserve')}</span>
                 <strong>{bytes(stats.ramTarget)}</strong>
               </div>
               <div className="stat-line">
-                <span>CPU-Kerne mit Reserve</span>
+                <span>{tr('CPU-Kerne mit Reserve')}</span>
                 <strong>{stats.cpuTarget === undefined ? '–' : number(stats.cpuTarget, 2)}</strong>
               </div>
               <p>
-                Richtwerte aus dem 95. Perzentil der Intervallmittel plus 25 %. RAM berücksichtigt
-                zusätzlich die Spitze plus 10 %. Vor Änderungen typische Lastzyklen überprüfen.
+                {tr(
+                  'Richtwerte aus dem 95. Perzentil der Intervallmittel plus 25 %. RAM berücksichtigt zusätzlich die Spitze plus 10 %. Vor Änderungen typische Lastzyklen überprüfen.',
+                )}
               </p>
             </>
           ) : (
             <p>
-              Wähle mindestens eine Stunde mit typischer Last. Die Schätzung braucht 20 Messintervalle
-              über mindestens 30 Minuten.
+              {tr(
+                'Wähle mindestens eine Stunde mit typischer Last. Die Schätzung braucht 20 Messintervalle über mindestens 30 Minuten.',
+              )}
             </p>
           )}
         </section>
@@ -435,24 +462,30 @@ function Analysis({
 function Breakdown({ s, name, choose }: { s: Series; name: string; choose: (k: Metric) => void }) {
   const sets: [string, Metric[], string][] = [
     [
-      'Arbeitsspeicher',
+      tr('Arbeitsspeicher'),
       ['ram', 'memory', 'anon', 'cache', 'shared', 'swap'],
-      'Aktiver RAM ohne inaktiven Dateicache, soweit gemeldet. Die Teilwerte können sich überschneiden.',
+      tr(
+        'Aktiver RAM ohne inaktiven Dateicache, soweit gemeldet. Die Teilwerte können sich überschneiden.',
+      ),
     ],
     [
-      'Netzwerkqualität',
+      tr('Netzwerkqualität'),
       ['rx', 'tx', 'packets', 'errors', 'drops'],
-      'Die Summen zählen beobachtete Bytes und Pakete. Fehler und Drops stammen von den Docker-Schnittstellen.',
+      tr(
+        'Die Summen zählen beobachtete Bytes und Pakete. Fehler und Drops stammen von den Docker-Schnittstellen.',
+      ),
     ],
     [
-      'Festplatten-I/O',
+      tr('Festplatten-I/O'),
       ['read', 'write', 'size', 'latency'],
-      'Latenz aus gemeldeter Servicezeit je Vorgang. Laufwerkswerte findest du in der Quellenauswahl.',
+      tr(
+        'Latenz aus gemeldeter Servicezeit je Vorgang. Laufwerkswerte findest du in der Quellenauswahl.',
+      ),
     ],
     [
-      'Grafikprozessor',
+      tr('Grafikprozessor'),
       ['gpu', 'vram', 'temp'],
-      'GPU-Exporter auf dem Host erforderlich. Die Temperatur gilt für das Gerät.',
+      tr('GPU-Exporter auf dem Host erforderlich. Die Temperatur gilt für das Gerät.'),
     ],
   ]
   const starts = s.starts.map((x) => x.ready - x.start)
@@ -464,13 +497,13 @@ function Breakdown({ s, name, choose }: { s: Series; name: string; choose: (k: M
         return (
           <section className="panel monitor-panel" key={label}>
             <h2>{label}</h2>
-            <small>Ø im Zeitraum · Summe bei Zählern</small>
+            <small>{tr('Ø im Zeitraum · Summe bei Zählern')}</small>
             {visible.map((k) => {
               const stat = summarize(points(s, k)),
                 unit = metrics[k][1]
               return (
                 <button key={k} className="stat-line" onClick={() => choose(k)}>
-                  <span>{metrics[k][0]}</span>
+                  <span>{tr(metrics[k][0])}</span>
                   <strong>
                     {format(k, stat.mean)}
                     {stat.total !== undefined && unit.endsWith('/s') && (
@@ -488,19 +521,19 @@ function Breakdown({ s, name, choose }: { s: Series; name: string; choose: (k: M
         <section className="panel monitor-panel">
           <h2>
             <Timer />
-            Laufzeit und Starts
+            {tr('Laufzeit und Starts')}
           </h2>
           {(['up', 'healthy'] as Metric[]).map((k) => (
             <button key={k} className="stat-line" onClick={() => choose(k)}>
-              <span>{metrics[k][0]}</span>
+              <span>{tr(metrics[k][0])}</span>
               <strong>{format(k, summarize(points(s, k)).mean)}</strong>
             </button>
           ))}
-          <p>Anteil der beobachteten Zustände. Messlücken bleiben unbewertet.</p>
+          <p>{tr('Anteil der beobachteten Zustände. Messlücken bleiben unbewertet.')}</p>
           {starts.length ? (
             <>
               <h3>
-                Bis zum ersten gesunden Status · Ø{' '}
+                {tr('Bis zum ersten gesunden Status · Ø')}{' '}
                 {duration(starts.reduce((a, b) => a + b, 0) / starts.length)}
               </h3>
               {s.starts.slice(0, 5).map((x, i) => (
@@ -512,8 +545,9 @@ function Breakdown({ s, name, choose }: { s: Series; name: string; choose: (k: M
             </>
           ) : (
             <p>
-              Keine beobachtete Startdauer. Erforderlich ist ein Start mit bestandenem
-              Docker-Healthcheck.
+              {tr(
+                'Keine beobachtete Startdauer. Erforderlich ist ein Start mit bestandenem Docker-Healthcheck.',
+              )}
             </p>
           )}
         </section>
@@ -552,7 +586,7 @@ export function Statistics() {
   const [tab, view] = useState('details')
   const sources = [
     ...(all?.devices ?? []).filter((r) => r.name === '@total'),
-    ...(all?.rows ?? []).toSorted((a, b) => a.name.localeCompare(b.name, 'de')),
+    ...(all?.rows ?? []).toSorted((a, b) => a.name.localeCompare(b.name, locale)),
     ...(all?.devices ?? []).filter((r) => r.name !== '@total'),
   ]
   const active = sources.find((r) => r.name === name)
@@ -594,10 +628,10 @@ export function Statistics() {
     <>
       <header className="page-title">
         <div>
-          <h1>Statistik</h1>
+          <h1>{tr('Statistik')}</h1>
           <p>
             {display(name)}
-            {name === '@total' ? ' · Summe der verfügbaren Messwerte' : ''}
+            {name === '@total' ? ' ' + tr('· Summe der verfügbaren Messwerte') : ''}
           </p>
         </div>
         <Updated data={all} />
@@ -606,7 +640,7 @@ export function Statistics() {
       <div className="stats-controls">
         <select
           value={name}
-          aria-label="Datenquelle"
+          aria-label={tr('Datenquelle')}
           onChange={(e) => {
             source(e.target.value)
             second('')
@@ -616,21 +650,21 @@ export function Statistics() {
           {!active && <option value={name}>{display(name)}</option>}
           {sourceOptions(sources)}
         </select>
-        <select value={compare} aria-label="Vergleich" onChange={(e) => second(e.target.value)}>
-          <option value="">Vergleichen mit …</option>
+        <select value={compare} aria-label={tr('Vergleich')} onChange={(e) => second(e.target.value)}>
+          <option value="">{tr('Vergleichen mit …')}</option>
           {sourceOptions(sources.filter((r) => r.name !== name && options(r.name).includes(k)))}
         </select>
         <div className="time-controls">
           <button
             className="icon"
-            aria-label="Früher"
+            aria-label={tr('Früher')}
             disabled={(until || Date.now()) - 2 * range < Date.now() - 730 * day}
             onClick={() => end((until || Date.now()) - range)}
           >
             <ChevronLeft />
           </button>
           <select
-            aria-label="Zeitraum"
+            aria-label={tr('Zeitraum')}
             value={range}
             onChange={(e) => {
               period(+e.target.value)
@@ -639,13 +673,13 @@ export function Statistics() {
           >
             {ranges.map(([label, v]) => (
               <option value={v} key={v}>
-                {label}
+                {tr(label)}
               </option>
             ))}
           </select>
           <button
             className="icon"
-            aria-label="Später"
+            aria-label={tr('Später')}
             disabled={!until}
             onClick={() => end(until + range >= Date.now() - 2000 ? 0 : until + range)}
           >
@@ -658,9 +692,9 @@ export function Statistics() {
         </div>
       </div>
       <details className="date-jump">
-        <summary>{until ? 'Bis ' + timestamp(until) : 'Zeitpunkt auswählen'}</summary>
+        <summary>{until ? tr('Bis') + ' ' + timestamp(until) : tr('Zeitpunkt auswählen')}</summary>
         <label>
-          Zeitraum bis
+          {tr('Zeitraum bis')}
           <input
             type="datetime-local"
             value={dateInput(until || Date.now())}
@@ -683,29 +717,31 @@ export function Statistics() {
           >
             <span>
               <Icon />
-              {metrics[key][0]}
+              {tr(metrics[key][0])}
             </span>
             <strong>{format(key, until ? summarize(points(s, key)).mean : active?.values[key])}</strong>
             <small>
               {until
-                ? 'Ø im Zeitraum'
+                ? tr('Ø im Zeitraum')
                 : key === 'ram' && active && 'limit' in active && typeof active.limit === 'number'
-                  ? 'von ' + bytes(active.limit)
+                  ? tr('von') + ' ' + bytes(active.limit)
                   : key === 'cpu'
-                    ? '100 % je Kern'
-                    : 'Aktuell'}
+                    ? tr('100 % je Kern')
+                    : language === 'en'
+                      ? 'Current'
+                      : 'Aktuell'}
             </small>
           </button>
         ))}
       </div>
-      {series.error && <p className="notice red">{series.error}</p>}
-      {otherSeries.error && <p className="notice red">{otherSeries.error}</p>}
+      {series.error && <p className="notice red">{msg(series.error)}</p>}
+      {otherSeries.error && <p className="notice red">{msg(otherSeries.error)}</p>}
       <section className="monitor-panel panel graph-panel">
         <div className="graph-top">
           <div>
             <h2>
               <LineChart />
-              Verlauf
+              {tr('Verlauf')}
             </h2>
             {s && (
               <small>
@@ -714,13 +750,13 @@ export function Statistics() {
             )}
           </div>
           <select
-            aria-label="Messwert"
+            aria-label={tr('Messwert')}
             value={k}
             onChange={(e) => switchMetric(e.target.value as Metric)}
           >
             {options(name).map((key) => (
               <option key={key} value={key}>
-                {metrics[key][0]}
+                {tr(metrics[key][0])}
               </option>
             ))}
           </select>
@@ -730,15 +766,15 @@ export function Statistics() {
         ) : (
           <p className="monitor-empty">
             {s
-              ? 'Für diesen Messwert liegen im Zeitraum keine Daten vor.'
-              : 'Messwerte werden geladen …'}
+              ? tr('Für diesen Messwert liegen im Zeitraum keine Daten vor.')
+              : tr('Messwerte werden geladen …')}
           </p>
         )}
       </section>
       <div className="segments stats-tabs">
         {Object.entries({
-          details: 'Messwerte',
-          analysis: 'Analyse',
+          details: tr('Messwerte'),
+          analysis: tr('Analyse'),
           heat: 'Heatmap',
           hardware: 'Hardware',
         }).map(([v, label]) => (
@@ -751,8 +787,14 @@ export function Statistics() {
       {s && tab === 'analysis' && <Analysis s={s} k={k} data={data} other={other} compare={compare} />}
       {tab === 'heat' && (
         <>
-          {heat.data ? <Heatmap series={heat.data} k={k} /> : <p>{heat.error || 'Lade Heatmap …'}</p>}
-          <p className="monitor-note">{heatRange / day} Tage bis zum gewählten Endzeitpunkt.</p>
+          {heat.data ? (
+            <Heatmap series={heat.data} k={k} />
+          ) : (
+            <p>{msg(heat.error) || tr('Lade Heatmap …')}</p>
+          )}
+          <p className="monitor-note">
+            {heatRange / day} {tr('Tage bis zum gewählten Endzeitpunkt.')}
+          </p>
         </>
       )}
       {tab === 'hardware' && (
@@ -765,12 +807,12 @@ export function Statistics() {
                   {type === 'disk' ? (
                     <>
                       <HardDrive />
-                      I/O-Latenz am Host
+                      {tr('I/O-Latenz am Host')}
                     </>
                   ) : (
                     <>
                       <Microchip />
-                      GPU am Host
+                      {tr('GPU am Host')}
                     </>
                   )}
                 </h2>
@@ -786,10 +828,14 @@ export function Statistics() {
                 ))}
                 <p>
                   {type === 'disk'
-                    ? 'Mittlere Zeit pro Lese- und Schreibvorgang aus /proc/diskstats. Ohne abgeschlossene Vorgänge bleibt der Wert leer.'
+                    ? tr(
+                        'Mittlere Zeit pro Lese- und Schreibvorgang aus /proc/diskstats. Ohne abgeschlossene Vorgänge bleibt der Wert leer.',
+                      )
                     : list.length
-                      ? 'Gerät auswählen, um Verlauf und Temperatur zu sehen.'
-                      : 'Kein GPU-Export vorhanden. Den mitgelieferten Exporter auf dem Host einrichten und das Verzeichnis unter /run/dockottr einbinden.'}
+                      ? tr('Gerät auswählen, um Verlauf und Temperatur zu sehen.')
+                      : tr(
+                          'Kein GPU-Export vorhanden. Den mitgelieferten Exporter auf dem Host einrichten und das Verzeichnis unter /run/dockottr einbinden.',
+                        )}
                 </p>
               </section>
             )

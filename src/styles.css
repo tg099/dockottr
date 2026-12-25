@@ -355,6 +355,45 @@ dt,
 .dot.off + small {
   color: var(--muted);
 }
+.preferences {
+  display: grid;
+  gap: 10px;
+}
+label.language {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+  gap: 7px;
+  padding-left: 9px;
+}
+.language select {
+  font: inherit;
+  color: var(--text);
+  width: auto;
+  margin-left: auto;
+  min-height: 34px;
+  height: 34px;
+  padding-block: 0;
+}
+@media (min-width: 1081px) and (max-height: 875px) {
+  .side nav p {
+    margin-block: 16px 7px;
+  }
+  .side nav a {
+    min-height: 38px;
+    margin-block: 2px;
+  }
+  .side .top {
+    padding-top: 15px;
+  }
+  .bottom {
+    padding-top: 18px;
+  }
+  .connection {
+    margin-bottom: 10px;
+  }
+}
 .theme,
 .segments {
   display: flex;
@@ -1628,6 +1667,9 @@ footer .secondary {
   }
   .last:before {
     content: 'Geprüft · ';
+  }
+  .last:lang(en):before {
+    content: 'Checked · ';
   }
   .listrow {
     padding: 15px;

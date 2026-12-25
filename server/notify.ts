@@ -12,13 +12,14 @@ export const channelSchema = z.object({
   service: z.enum(services),
   name: z.string().trim().min(1).max(64),
   enabled: z.boolean(),
+  language: z.enum(['de', 'en']).optional(),
   events: eventSchema.default([...notificationEvents]),
   url: z.string().trim().max(2048).default(''),
   secret: z.string().trim().max(512).default(''),
   target: z.string().trim().max(256).default(''),
 })
 export function notification(c: Channel, input: Notice[] | string) {
-  const message = formatMessage(c.service, input)
+  const message = formatMessage(c.service, input, c.language)
   const headline = message.icon + ' ' + message.title
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   let url = c.url

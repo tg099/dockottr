@@ -1,26 +1,30 @@
+import { containerCount, tr, msg } from './language.ts'
 import { useState } from 'react'
-import { ArrowUpRight, Boxes, Check, ChevronRight, HardDrive, LoaderCircle, Server } from 'lucide-react'
+import { ArrowUpRight, Boxes, Check, ChevronRight, LoaderCircle, Server } from 'lucide-react'
 import { siNextcloud } from 'simple-icons'
 import { privateAddress, storeApps, type AppId } from '../shared.ts'
+import { useStorage, StorageFields, AdvancedSettings } from './storage.tsx'
 import { link } from './live.tsx'
 import { Form, Modal, Password, useApp } from './ui.tsx'
 
-const catalog = {
+const catalog = () => ({
   nextcloud: {
-    description:
+    description: tr(
       'Synchronisiere Dateien, teile Ordner und verwalte Kalender und Kontakte auf deinen Geräten.',
+    ),
     services: ['Nextcloud 35', 'PostgreSQL 17', 'Redis'],
-    files: 'Dateien',
-    docs: 'https://docs.nextcloud.com/server/latest/user_manual/de/',
+    files: tr('Dateien'),
+    docs: tr('https://docs.nextcloud.com/server/latest/user_manual/de/'),
   },
   immich: {
-    description:
+    description: tr(
       'Sichere Fotos und Videos vom Smartphone und finde sie über Personen, Orte und Motive wieder.',
-    services: ['Immich 4', 'PostgreSQL 19 mit VectorChord', 'Valkey', 'Machine Learning'],
-    files: 'Fotos und Videos',
+    ),
+    services: ['Immich 4', tr('PostgreSQL 19 mit VectorChord'), 'Valkey', 'Machine Learning'],
+    files: tr('Fotos und Videos'),
     docs: 'https://docs.immich.app/',
   },
-}
+})
 function AppIcon({ app }: { app: AppId }) {
   return (
     <span className={'app-icon ' + app} aria-hidden="true">
@@ -106,7 +110,7 @@ function Cover({ app }: { app: AppId }) {
 function AppCard({ app }: { app: AppId }) {
   const { data, open } = useApp()
   const { name } = storeApps[app]
-  const item = catalog[app]
+  const item = catalog()[app]
   const store = data.store!
   const found = store.existing[app]
   const active = store.active === app
@@ -121,25 +125,38 @@ function AppCard({ app }: { app: AppId }) {
           {found && !active && (
             <span className="badge green">
               <Check />
-              {found.managed ? 'Installiert' : 'Vorhanden'}
+              {found.managed ? tr('Installiert') : tr('Vorhanden')}
             </span>
           )}
         </h2>
         <p>{item.description}</p>
         <a className="store-docs" href={item.docs} target="_blank" rel="noreferrer">
-          Dokumentation <ArrowUpRight />
+          {tr('Dokumentation')} <ArrowUpRight />
         </a>
+        {!!found?.mounts?.length && (
+          <details className="store-storage store-mounted">
+            <summary>{tr('Speicherorte')}</summary>
+            {found.mounts.map((mount) => (
+              <div key={mount.service + ':' + mount.destination}>
+                <small>
+                  {mount.service} · {mount.destination}
+                </small>
+                <code>{mount.source}</code>
+              </div>
+            ))}
+          </details>
+        )}
       </div>
       {failure && (
         <div role="alert" className="notice red">
-          {failure}
+          {msg(failure)}
         </div>
       )}
       <footer>
         {active ? (
           <strong role="status">
             <LoaderCircle className="spin" />
-            {data.busy}
+            {msg(data.busy)}
           </strong>
         ) : found ? (
           <>
@@ -148,11 +165,11 @@ function AppCard({ app }: { app: AppId }) {
               href={link('containers', found.managed ? app : found.name)}
             >
               <Boxes />
-              Container anzeigen
+              {tr('Container anzeigen')}
             </a>
             {canOpen && (
               <a className="primary" href={found.url} target="_blank" rel="noreferrer">
-                Öffnen <ArrowUpRight />
+                {tr('Öffnen')} <ArrowUpRight />
               </a>
             )}
           </>
@@ -160,14 +177,14 @@ function AppCard({ app }: { app: AppId }) {
           <>
             <span>
               <Boxes />
-              {item.services.length} Container
+              {containerCount(item.services.length)}
             </span>
             <button
               className="primary"
               onClick={() => open({ kind: 'install', app })}
-              aria-label={name + ' einrichten'}
+              aria-label={tr('{} einrichten', name)}
             >
-              Einrichten <ChevronRight />
+              {tr('Einrichten')} <ChevronRight />
             </button>
           </>
         )}
@@ -182,12 +199,12 @@ export function AppStore() {
       <header className="page-title">
         <div>
           <h1>Store</h1>
-          <p>Installiere Apps mit allen benötigten Diensten auf deinem Docker-Host.</p>
+          <p>{tr('Installiere Apps mit allen benötigten Diensten auf deinem Docker-Host.')}</p>
         </div>
       </header>
       {data.store && (
         <section className="store-catalog" aria-label="Apps">
-          {(Object.keys(catalog) as AppId[]).map((app) => (
+          {(Object.keys(storeApps) as AppId[]).map((app) => (
             <AppCard key={app} app={app} />
           ))}
         </section>
@@ -198,7 +215,7 @@ export function AppStore() {
 export function InstallApp({ app }: { app: AppId }) {
   const { data, run } = useApp()
   const store = data.store!
-  const item = catalog[app]
+  const item = catalog()[app]
   const { name } = storeApps[app]
   const [address, setAddress] = useState(() => {
     const host = location.hostname === 'localhost' ? '127.0.0.1' : location.hostname
@@ -210,100 +227,116 @@ export function InstallApp({ app }: { app: AppId }) {
     return String(candidate)
   })
   const problem = data.offline
-    ? 'Docker ist nicht erreichbar.'
+    ? tr('Docker ist nicht erreichbar.')
     : store.active || data.busy
-      ? 'Bitte warte, bis der laufende Auftrag abgeschlossen ist.'
+      ? tr('Bitte warte, bis der laufende Auftrag abgeschlossen ist.')
       : store.existing[app]
-        ? name + ' ist bereits vorhanden.'
+        ? tr('{} ist bereits vorhanden.', name)
         : store.ports.includes(Number(port))
-          ? 'Port ' + port + ' ist bereits belegt.'
+          ? tr('Port {} ist bereits belegt.', port)
           : address && !privateAddress(address)
-            ? 'Gib eine private IPv4-Adresse oder 127.0.0.1 ein.'
+            ? tr('Gib eine private IPv4-Adresse oder 127.0.0.1 ein.')
             : ''
-  const storage = (root: string) => (root ? root + '/' + app + '/' : 'Docker-Volume')
+  const options = useStorage(store)
   return (
-    <Modal title={name + ' einrichten'}>
+    <Modal title={tr('{} einrichten', name)}>
       <div className="summary store-summary">
         <AppIcon app={app} />
         <div>
-          <strong>{item.services.length} Container</strong>
+          <strong>{containerCount(item.services.length)}</strong>
           <small>{item.services.join(' · ')}</small>
         </div>
       </div>
       <Form
-        label="Installieren"
-        disabled={!!problem}
-        submit={({ account, password }) =>
-          run('store/install', { app, address, port: Number(port), account, password })
+        label={tr('Installieren')}
+        disabled={!!problem || options.scanning || options.invalid}
+        submit={({ account, password, restart, timeZone, cpu, memory }) =>
+          run('store/install', {
+            app,
+            address,
+            port: Number(port),
+            account,
+            password,
+            storage: options.storage,
+            restart,
+            timeZone: timeZone || undefined,
+            cpu: cpu ? Number(cpu) : undefined,
+            memory: memory ? Number(memory) : undefined,
+          })
         }
       >
-        {app === 'immich' ? (
-          <label>
-            E-Mail für das Admin-Konto
-            <input
-              name="account"
-              type="email"
-              placeholder="name@beispiel.de"
-              required
-              autoComplete="username"
-              maxLength={254}
-            />
-          </label>
-        ) : (
-          <label>
-            Admin-Benutzername
-            <input name="account" defaultValue="admin" required autoComplete="username" maxLength={64} />
-          </label>
-        )}
-        <Password label={'Passwort für ' + name} />
-        <div className="store-binding">
-          <label>
-            IP des Docker-Hosts
-            <input
-              value={address}
-              onChange={(e) => setAddress(e.target.value.trim())}
-              required
-              placeholder="192.168.1.10"
-              inputMode="decimal"
-              maxLength={15}
-            />
-          </label>
-          <label>
-            Port
-            <input
-              type="number"
-              min={1024}
-              max={65535}
-              value={port}
-              onChange={(e) => setPort(e.target.value)}
-              required
-            />
-          </label>
-          <small>
-            <Server />
-            {address === '127.0.0.1'
-              ? 'Lokaler HTTP-Zugriff auf dem Docker-Host.'
-              : 'HTTP im Heimnetz. Für externen Zugriff brauchst du einen HTTPS-Reverse-Proxy.'}
-          </small>
+        <div className="store-setup">
+          <section className="store-access">
+            <h3>
+              <Server />
+              {tr('Zugang und Netzwerk')}
+            </h3>
+            {app === 'immich' ? (
+              <label>
+                {tr('E-Mail für das Admin-Konto')}
+                <input
+                  name="account"
+                  type="email"
+                  placeholder={tr('name@beispiel.de')}
+                  required
+                  autoComplete="username"
+                  maxLength={254}
+                />
+              </label>
+            ) : (
+              <label>
+                {tr('Admin-Benutzername')}
+                <input
+                  name="account"
+                  defaultValue="admin"
+                  required
+                  autoComplete="username"
+                  maxLength={64}
+                />
+              </label>
+            )}
+            <Password label={tr('Passwort für') + ' ' + name} />
+            <div className="store-binding">
+              <label>
+                {tr('IP des Docker-Hosts')}
+                <input
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value.trim())}
+                  required
+                  placeholder="192.168.1.10"
+                  inputMode="decimal"
+                  maxLength={15}
+                />
+              </label>
+              <label>
+                Port
+                <input
+                  type="number"
+                  min={1024}
+                  max={65535}
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                  required
+                />
+              </label>
+              <small>
+                {address === '127.0.0.1'
+                  ? tr('Lokaler HTTP-Zugriff auf dem Docker-Host.')
+                  : tr('HTTP im Heimnetz. Für externen Zugriff brauchst du einen HTTPS-Reverse-Proxy.')}
+              </small>
+            </div>
+            <small className="store-explain">
+              {tr(
+                'Jede Installation erhält einen eigenen Ordner oder eigene Volumes, ein privates Netzwerk und ein zufälliges Datenbankpasswort.',
+              )}
+            </small>
+            {app === 'immich' && (
+              <small>{tr('Plane mindestens 6 GB RAM und zwei CPU-Kerne ein.')}</small>
+            )}
+          </section>
+          <StorageFields app={app} files={item.files} options={options} />
         </div>
-        <details className="store-storage">
-          <summary>
-            <HardDrive /> Speicher und Dienste
-          </summary>
-          <dl>
-            <dt>{item.files}</dt>
-            <dd>{storage(store.media)}</dd>
-            <dt>{app === 'immich' ? 'Cache' : 'Konfiguration'}</dt>
-            <dd>{storage(store.root)}</dd>
-            <dt>PostgreSQL</dt>
-            <dd>Docker-Volume</dd>
-          </dl>
-          <p>
-            DockOttr erstellt neue Speicherorte, ein eigenes Netzwerk und ein zufälliges
-            Datenbankpasswort. Nur die Weboberfläche erhält einen Host-Port.
-          </p>
-          {app === 'immich' && <p>Plane mindestens 6 GB RAM und zwei CPU-Kerne ein.</p>}
-        </details>
+        <AdvancedSettings />
         {problem && (
           <div className="notice warning" role="alert">
             {problem}

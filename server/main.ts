@@ -84,18 +84,22 @@ app.get('/api/state', (_, res) => {
     events: events(),
     users: canEdit ? users() : [],
     channels: canEdit
-      ? channels().map(({ name, id, enabled, service, target, events }) => ({
+      ? channels().map(({ name, id, enabled, service, target, events, language }) => ({
           name,
           id,
           enabled,
           service,
           target,
+          language,
           events,
         }))
       : [],
   } satisfies Snapshot)
 })
 app.use('/api', admin)
+app.post('/api/store/drives', async (_, res) => {
+  res.json(await monitor.detectDrives())
+})
 app.post('/api/store/install', (req, res) => {
   monitor.requestApp(installSchema.parse(req.body), res.locals.user.name)
   res.status(202).json({ ok: true })
@@ -173,7 +177,7 @@ app.post('/api/channels', (req, res) => {
 })
 const channelAction = z.union([
   z.object({ action: z.enum(['test', 'toggle', 'remove']) }),
-  z.object({ action: z.literal('events'), events: eventSchema }),
+  z.object({ action: z.literal('events'), events: eventSchema, language: channelSchema.shape.language }),
 ])
 app.post('/api/channels/:id', async (req, res) => {
   const id = req.params.id
@@ -185,7 +189,9 @@ app.post('/api/channels/:id', async (req, res) => {
   if (action === 'test')
     await send(
       c,
-      'Die Verbindung zu ' + c.service + ' funktioniert. Deine Testnachricht ist angekommen.',
+      c.language === 'en'
+        ? 'Your ' + c.service + ' connection is working. This is a test message from DockOttr.'
+        : 'Die Verbindung zu ' + c.service + ' funktioniert. Deine Testnachricht ist angekommen.',
     )
   else if (action === 'remove')
     set(
@@ -193,7 +199,10 @@ app.post('/api/channels/:id', async (req, res) => {
       connections.filter((row) => row.id !== id),
     )
   else {
-    const updated = action === 'events' ? { ...c, events: data.events } : { ...c, enabled: !c.enabled }
+    const updated =
+      action === 'events'
+        ? { ...c, events: data.events, language: data.language ?? c.language }
+        : { ...c, enabled: !c.enabled }
     set(
       'channels',
       connections.map((row) => (row.id === id ? updated : row)),

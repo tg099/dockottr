@@ -1,15 +1,57 @@
 import { randomBytes } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import { z } from 'zod'
-import { minPasswordLength, privateAddress, storeApps, type AppId, type StoreState } from '../shared.ts'
+import {
+  databaseDrive,
+  minPasswordLength,
+  privateAddress,
+  storageBase,
+  storageTargets,
+  storeApps,
+  validFolder,
+  type AppId,
+  type StoreState,
+} from '../shared.ts'
 import type { Engine, Listed } from './docker.ts'
+import { scanDrives } from './drives.ts'
 import { get, log, Problem, set } from './store.ts'
 
 const address = z
   .string()
   .trim()
   .refine(privateAddress, 'Bitte die private IPv4-Adresse des Docker-Hosts eingeben.')
+const target = z
+  .strictObject({
+    root: z
+      .string()
+      .max(512)
+      .refine((path) => !path || validRoot(path)),
+    folder: z.string().refine(validFolder).optional(),
+  })
+  .refine(({ root, folder }) => !!root || !folder)
+function validRoot(path: string) {
+  return (
+    path.startsWith('/') &&
+    path !== '/' &&
+    !/[:\\\x00-\x1f\x7f]/.test(path) &&
+    path
+      .slice(1)
+      .split('/')
+      .every((part) => part && part !== '.' && part !== '..')
+  )
+}
 const options = {
+  storage: z
+    .strictObject({ media: target.optional(), config: target.optional(), postgres: target.optional() })
+    .optional(),
+  restart: z.enum(['unless-stopped', 'always', 'on-failure', 'no']).optional(),
+  cpu: z.number().min(0.25).max(256).multipleOf(0.25).optional(),
+  memory: z.int().min(512).max(1048576).optional(),
+  timeZone: z
+    .string()
+    .max(100)
+    .refine((zone) => zone === 'UTC' || Intl.supportedValuesOf('timeZone').includes(zone))
+    .optional(),
   address,
   port: z.int().min(1024).max(65535),
   password: z
@@ -22,6 +64,11 @@ export const installSchema = z.discriminatedUnion('app', [
   z.strictObject({
     ...options,
     app: z.literal('nextcloud'),
+    // The image passes the password as a separate argument to occ maintenance:install.
+    password: options.password.refine(
+      (value) => !value.startsWith('-'),
+      'Bitte für Nextcloud ein Passwort wählen, das nicht mit einem Bindestrich beginnt.',
+    ),
     account: z
       .string()
       .trim()
@@ -52,8 +99,11 @@ function matches(c: Listed, app: AppId) {
 }
 export function inventory(all: Listed[]): StoreState {
   const unraid = all.some((c) => c.Labels?.['net.unraid.docker.managed'] === 'dockerman')
-  const root = process.env.STORE_ROOT ?? (unraid ? '/mnt/user/docker' : '')
-  const media = process.env.STORE_MEDIA_ROOT ?? root
+  const normalize = (path: string) => path.replace(/\/+$/, '') || (path ? '/' : '')
+  const root = normalize(process.env.STORE_ROOT ?? (unraid ? '/mnt/user/docker' : ''))
+  const media = normalize(process.env.STORE_MEDIA_ROOT ?? root)
+  const extra = (process.env.STORE_DRIVES ?? '').split(':').map((path) => normalize(path.trim()))
+  const roots = [...new Set([root, media, ...extra].filter(validRoot))]
   const ports = new Set<number>()
   for (const c of all)
     for (const p of c.Ports ?? []) {
@@ -71,8 +121,23 @@ export function inventory(all: Listed[]): StoreState {
         ? 'http://' + port.IP + ':' + port.PublicPort
         : undefined
     existing[app] = { name: found.Names[0].slice(1), managed: !!main, url }
+    // Report the actual generated directories and volume names for this installation only.
+    const key = main?.Labels?.[installLabel]
+    if (key) {
+      existing[app].mounts = managed
+        .filter((c) => c.Labels?.[installLabel] === key && c.Labels['io.dockottr.helper'] !== 'true')
+        .flatMap((c) =>
+          (c.Mounts ?? []).flatMap((mount) => {
+            const source =
+              mount.Type === 'volume' ? mount.Name : mount.Type === 'bind' ? mount.Source : undefined
+            return source
+              ? [{ service: c.Names[0].slice(1), source, destination: mount.Destination }]
+              : []
+          }),
+        )
+    }
   }
-  return { root, media, ports: [...ports], existing }
+  return { root, media, roots, ports: [...ports], existing }
 }
 export function checkInstall(state: StoreState, input: AppInstall) {
   if (state.existing[input.app])
@@ -80,8 +145,30 @@ export function checkInstall(state: StoreState, input: AppInstall) {
   if (state.ports.includes(input.port))
     throw new Problem('Port ' + input.port + ' ist bereits belegt.', 409)
   for (const dir of [state.root, state.media])
-    if (dir && (!dir.startsWith('/') || /[:\0\r\n]/.test(dir) || dir.split('/').includes('..')))
+    if (dir && !validRoot(dir))
       throw new Problem('Bitte STORE_ROOT und STORE_MEDIA_ROOT auf dem Server prüfen.')
+  for (const [kind, target] of Object.entries(storageTargets(state, input.storage))) {
+    if (!target.root) continue
+    const drive = state.drives?.find((d) => d.path === target.root)
+    if (kind === 'postgres' && (!drive || !databaseDrive(drive)))
+      throw new Problem('Wähle für PostgreSQL ein lokales Laufwerk oder ein Docker-Volume.')
+    if (!drive && !state.roots.includes(target.root))
+      throw new Problem('Speicherort nicht verfügbar. Bitte die Laufwerke erneut erkennen.', 409)
+    if (drive && !drive.free)
+      throw new Problem('Auf dem gewählten Laufwerk ist kein Speicherplatz frei.')
+  }
+}
+
+// A browser can select an approved base, never a Docker bind specification.
+// Recheck live mounts after image downloads before creating any app resources.
+async function installStorage(api: Engine, rows: Listed[], input: AppInstall) {
+  const state = inventory(rows)
+  const selected = Object.entries(storageTargets(state, input.storage))
+    .filter(([kind, value]) => value.root && (kind === 'postgres' || !state.roots.includes(value.root)))
+    .map(([, { root, folder }]) => ({ root, folder: folder ? folder + '/' + input.app : input.app }))
+  if (selected.length) state.drives = await scanDrives(api, rows, selected)
+  checkInstall(state, input)
+  return state
 }
 
 type Service = {
@@ -92,25 +179,26 @@ type Service = {
   probe?: string[]
   shm?: number
 }
-function services({ app }: AppInstall, state: StoreState, key: string) {
+function services({ app, storage }: AppInstall, state: StoreState, key: string) {
   const password = randomBytes(32).toString('hex')
   const photos = app === 'immich'
   const db = app + '-db'
   const cache = app + '-redis'
   const dbEnv = ['POSTGRES_USER=postgres', 'POSTGRES_DB=' + app, 'POSTGRES_PASSWORD=' + password]
-  const volume = (name: string, dest: string, root = state.root) =>
-    (root
-      ? root.replace(/\/+$/, '') + '/' + app + '/' + key + '/' + name
-      : 'dockottr-' + app + '-' + key + '-' + name) +
+  const targets = storageTargets(state, storage)
+  const config = storageBase(targets.config)
+  const media = storageBase(targets.media)
+  const postgres = storageBase(targets.postgres)
+  const volume = (name: string, dest: string, root = config) =>
+    (root ? root + '/' + app + '/' + key + '/' + name : 'dockottr-' + app + '-' + key + '-' + name) +
     ':' +
     dest
-  // Keep PostgreSQL on a local Docker volume even on Unraid's FUSE shares.
   const dependencies: Service[] = [
     {
       name: db,
       image: photos ? 'ghcr.io/immich-app/postgres:19-vectorchord1.5.0' : 'postgres:17-alpine',
       env: [...dbEnv, 'POSTGRES_INITDB_ARGS=--data-checksums'],
-      binds: [volume('postgres', photos ? '/var/lib/postgresql' : '/var/lib/postgresql/data', '')],
+      binds: [volume('postgres', photos ? '/var/lib/postgresql' : '/var/lib/postgresql/data', postgres)],
       shm: 128 * 1024 * 1024,
       probe: ['pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', app],
     },
@@ -138,13 +226,13 @@ function services({ app }: AppInstall, state: StoreState, key: string) {
           'DB_PASSWORD=' + password,
           'REDIS_HOSTNAME=' + cache,
         ],
-        binds: [volume('library', '/data', state.media), volume('cache', '/cache')],
+        binds: [volume('library', '/data', media), volume('cache', '/cache')],
       }
     : {
         name: app,
         image: 'nextcloud:35-apache',
         env: [...dbEnv, 'POSTGRES_HOST=' + db, 'REDIS_HOST=' + cache],
-        binds: [volume('html', '/var/www/html'), volume('files', '/var/www/html/data', state.media)],
+        binds: [volume('html', '/var/www/html'), volume('files', '/var/www/html/data', media)],
         probe: [
           'php',
           '-r',
@@ -222,23 +310,25 @@ export async function installApp(api: Engine, input: AppInstall, progress: (step
   const { app, account, password, address, port } = input
   const key = randomBytes(10).toString('hex')
   const initial = await api.list()
-  const state = inventory(initial)
+  const state = await installStorage(api, initial, input)
   const { dependencies, web } = services(input, state, key)
   const all = [...dependencies, web]
-  function preflight(rows: Listed[], snapshot: StoreState) {
-    checkInstall(snapshot, input)
+  function checkNames(rows: Listed[]) {
     for (const service of all)
       if (rows.some((c) => c.Names.includes('/' + service.name)))
         throw new Problem('Containername „' + service.name + '“ ist bereits belegt.')
   }
-  preflight(initial, state)
+  checkNames(initial)
   for (const [index, service] of all.entries()) {
     progress('Lade Image ' + (index + 1) + ' von ' + all.length + ' · ' + service.name)
     await api.pull(service.image)
   }
   progress('Prüfe Netzwerk und Port')
   const current = await api.list()
-  preflight(current, inventory(current))
+  const refreshed = await installStorage(api, current, input)
+  if (refreshed.root !== state.root || refreshed.media !== state.media)
+    throw new Problem('Speicherort nicht verfügbar. Bitte die Laufwerke erneut erkennen.', 409)
+  checkNames(current)
   const network = 'dockottr-' + app + '-' + key
   const labels = { [appLabel]: app, [installLabel]: key }
   const { Id } = await api.createNetwork(network, labels)
@@ -257,6 +347,7 @@ export async function installApp(api: Engine, input: AppInstall, progress: (step
     const publish = !setup && service === web
     const internal = storeApps[app].internal + '/tcp'
     const env = [...(service.env || [])]
+    if (input.timeZone) env.push('TZ=' + input.timeZone)
     if (setup && app === 'nextcloud')
       env.push(
         'NEXTCLOUD_ADMIN_USER=' + account,
@@ -280,7 +371,9 @@ export async function installApp(api: Engine, input: AppInstall, progress: (step
         NetworkMode: network,
         Binds: service.binds,
         ShmSize: service.shm,
-        RestartPolicy: { Name: setup ? 'no' : 'unless-stopped' },
+        RestartPolicy: { Name: setup ? 'no' : (input.restart ?? 'unless-stopped') },
+        NanoCpus: service === web && input.cpu ? input.cpu * 1e9 : undefined,
+        Memory: service === web && input.memory ? input.memory * 1024 ** 2 : undefined,
         LogConfig: setup ? { Type: 'none' } : undefined,
         PortBindings: publish
           ? { [internal]: [{ HostIp: address, HostPort: String(port) }] }

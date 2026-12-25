@@ -35,6 +35,10 @@ wait_for_idle() {
   return 1
 }
 wait_for_idle
+# The packaged Store helper must work with a read-only root and no host mounts on DockOttr.
+# A runner may have no additional drives under /mnt.
+call_api --max-time 30 -d '{}' "$api/store/drives" | jq -e 'type == "array"' >/dev/null
+test -z "$(docker ps -aq --filter name=dockottr-drives-)"
 # Verify that the archived measurements are available from the packaged worker,
 # with a read-only root filesystem and the same socket permissions as production.
 for i in {1..15}; do

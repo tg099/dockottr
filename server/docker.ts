@@ -55,6 +55,7 @@ export type Inspect = {
 export type Listed = {
   Id: string
   Names: string[]
+  Mounts?: Pick<Mount, 'Type' | 'Source' | 'Name' | 'Destination'>[]
   SizeRw?: number
   Ports?: import('../shared.ts').Port[]
   NetworkSettings?: { Networks: Record<string, Endpoint> }
@@ -185,6 +186,16 @@ export const docker = {
     request('/containers/' + esc(id) + '/rename?name=' + esc(name), 'POST'),
   create: (name: string, config: object) =>
     request<{ Id: string }>('/containers/create?name=' + esc(name), 'POST', config),
+  // Only for the TTY storage helper, which emits one JSON document and exits.
+  helperOutput: (id: string) =>
+    request<unknown>(
+      '/containers/' + esc(id) + '/logs?stdout=1&follow=1',
+      'GET',
+      undefined,
+      undefined,
+      false,
+      15000,
+    ),
   stop: (id: string) => request('/containers/' + esc(id) + '/stop', 'POST'),
   start: (id: string) => request('/containers/' + esc(id) + '/start', 'POST'),
   restart: (id: string) => request('/containers/' + esc(id) + '/restart', 'POST'),

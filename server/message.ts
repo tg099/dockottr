@@ -1,4 +1,5 @@
 import { eventLabels, type Channel, type Container, type NotificationEvent } from '../shared.ts'
+import { englishMessage } from './language.ts'
 
 export type Notice = {
   event: NotificationEvent
@@ -13,14 +14,24 @@ const styles = {
   test: { icon: '🔔', tag: 'bell', color: 0x00a89a },
 }
 
-function heading(event: NotificationEvent, count: number) {
+function heading(event: NotificationEvent, count: number, en: boolean) {
+  if (en) {
+    if (count > 1 && event === 'available') return count + ' updates available'
+    if (count > 1 && event === 'checkFailed') return count + ' checks failed'
+    return (count > 1 ? count + ' × ' : '') + englishMessage(eventLabels[event])
+  }
   if (count === 1) return eventLabels[event]
   if (event === 'available') return count + ' Updates verfügbar'
   if (event === 'checkFailed') return count + ' Prüfungen fehlgeschlagen'
   return count + ' × ' + eventLabels[event]
 }
 
-export function formatMessage(service: Channel['service'], input: Notice[] | string) {
+export function formatMessage(
+  service: Channel['service'],
+  input: Notice[] | string,
+  language: Channel['language'] = 'de',
+) {
+  const en = language === 'en'
   const discord = service === 'Discord'
   const telegram = service === 'Telegram'
   function render(value: string, style?: 'bold' | 'code') {
@@ -40,7 +51,8 @@ export function formatMessage(service: Channel['service'], input: Notice[] | str
     }
     return text
   }
-  if (typeof input === 'string') return { ...styles.test, title: 'Testnachricht', body: render(input) }
+  if (typeof input === 'string')
+    return { ...styles.test, title: en ? 'Test message' : 'Testnachricht', body: render(input) }
 
   // A scan can report both failures and updates. Only count the events
   // selected for this connection, and put actionable failures first.
@@ -54,21 +66,28 @@ export function formatMessage(service: Channel['service'], input: Notice[] | str
     : first === 'available'
       ? styles.available
       : styles.success
-  const title = groups.size === 1 ? heading(first, items.length) : input.length + ' Meldungen'
+  const title =
+    groups.size === 1
+      ? heading(first, items.length, en)
+      : input.length + (en ? ' notifications' : ' Meldungen')
   let body = ''
   let remaining = input.length
   for (const [event, notices] of ordered) {
-    const section = groups.size > 1 ? render(heading(event, notices.length), 'bold') + '\n' : ''
+    const section = groups.size > 1 ? render(heading(event, notices.length, en), 'bold') + '\n' : ''
     for (const [index, notice] of notices.entries()) {
       const { container, detail } = notice
       const subject = container
         ? render(container.name, 'bold') + ' · ' + render(container.image, 'code')
         : ''
-      const row = [subject, detail && render(detail)].filter(Boolean).join('\n')
+      const row = [subject, detail && render(en ? englishMessage(detail) : detail)]
+        .filter(Boolean)
+        .join('\n')
       const block = (body ? (index ? '\n' : '\n\n') : '') + (index ? '' : section) + row
       // Keep a single push per scan and never cut a row or HTML element in half.
       if (Buffer.byteLength(body + block) > 3700) {
-        body += '\n\n… und ' + remaining + ' weitere im Verlauf.'
+        body += en
+          ? '\n\n… and ' + remaining + ' more in History.'
+          : '\n\n… und ' + remaining + ' weitere im Verlauf.'
         return { ...style, title, body }
       }
       body += block

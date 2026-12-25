@@ -1,3 +1,4 @@
+import { containerCount, tr, language, msg } from './language.ts'
 import { useState } from 'react'
 import {
   Plus,
@@ -50,29 +51,33 @@ function replace(settings: Settings, rule: Rule, remove = false) {
 function useSave() {
   const { run, data } = useApp()
   return (settings: Settings) =>
-    run('settings', { ...settings, previous: JSON.stringify(data.settings) }, 'Prüfregeln gespeichert.')
+    run(
+      'settings',
+      { ...settings, previous: JSON.stringify(data.settings) },
+      tr('Prüfregeln gespeichert.'),
+    )
 }
 function UpdateMode({ policy }: { policy: Policy & Pick<Rule, 'updates'> }) {
   if (policy.updates === 'blocked')
     return (
       <span className="badge neutral">
         <LockKeyhole />
-        Updates gesperrt
+        {tr('Updates gesperrt')}
       </span>
     )
   if (!policy.minutes) return null
-  if (!policy.auto) return <span className="badge neutral">Nur prüfen</span>
+  if (!policy.auto) return <span className="badge neutral">{tr('Nur prüfen')}</span>
   return (
     <span className="badge blue">
       <Zap />
-      {policy.updates === 'running' ? 'Auto nur im Betrieb' : 'Auto-Updates'}
+      {policy.updates === 'running' ? tr('Auto nur im Betrieb') : tr('Auto-Updates')}
     </span>
   )
 }
 function Members({ names }: { names: string[] }) {
   const { data } = useApp()
   const containers = new Map(data.containers.map((c) => [c.name, c]))
-  if (!names.length) return <p>Keine passenden Container.</p>
+  if (!names.length) return <p>{tr('Keine passenden Container.')}</p>
   return (
     <ul className="folder-members">
       {names.map((name) => (
@@ -105,14 +110,18 @@ function FolderRules() {
         <div>
           <h2>
             <Folders />
-            Unraid-Ordner <span className="count">{folders.length}</span>
+            {language === 'en' ? 'Unraid folders' : 'Unraid-Ordner'}{' '}
+            <span className="count">{folders.length}</span>
           </h2>
-          <small>FolderView2 bestimmt die Zuordnung. Änderungen übernimmt DockOttr automatisch.</small>
+          <small>
+            {tr('FolderView2 bestimmt die Zuordnung. Änderungen übernimmt DockOttr automatisch.')}
+          </small>
         </div>
       </header>
       {error && (
         <p className="placeholder" role="alert">
-          {error} {rules.length > 0 && 'Updates ohne eigene Container- oder Gruppenregel pausieren.'}
+          {msg(error)}{' '}
+          {rules.length > 0 && tr('Updates ohne eigene Container- oder Gruppenregel pausieren.')}
         </p>
       )}
       {rows.map(({ folder, rule }) => {
@@ -127,14 +136,17 @@ function FolderRules() {
                 <>
                   <details>
                     <summary>
-                      {folder.members.length} Container{rule && ' · Regel für ' + active + ' aktiv'}
+                      {containerCount(folder.members.length)}
+                      {rule && ' · ' + tr('Regel für {} aktiv', active)}
                     </summary>
                     <Members names={folder.members} />
                   </details>
                   {rule && <small>{scheduleLabel(rule)}</small>}
                 </>
               ) : (
-                <small>{error ? 'Zuordnung unbekannt' : 'Ordner entfernt · Regel inaktiv'}</small>
+                <small>
+                  {error ? tr('Zuordnung unbekannt') : tr('Ordner entfernt · Regel inaktiv')}
+                </small>
               )}
             </div>
             {folder && rule && <UpdateMode policy={rule} />}
@@ -143,8 +155,8 @@ function FolderRules() {
                 (rule ? (
                   <button
                     className="icon"
-                    title="Bearbeiten"
-                    aria-label={'Ordnerregel bearbeiten · ' + name}
+                    title={tr('Bearbeiten')}
+                    aria-label={tr('Ordnerregel bearbeiten ·') + ' ' + name}
                     onClick={() => open({ kind: 'rule', rule: { ...rule, name } })}
                   >
                     <Pencil />
@@ -152,7 +164,7 @@ function FolderRules() {
                 ) : (
                   <button
                     className="textbtn"
-                    aria-label={'Ordnerregel anlegen · ' + name}
+                    aria-label={tr('Ordnerregel anlegen ·') + ' ' + name}
                     onClick={() =>
                       open({
                         kind: 'rule',
@@ -161,22 +173,22 @@ function FolderRules() {
                     }
                   >
                     <Plus />
-                    Regel
+                    {tr('Regel')}
                   </button>
                 ))}
               {rule && (
                 <button
                   className="icon"
-                  title="Löschen"
-                  aria-label={'Ordnerregel entfernen · ' + name}
+                  title={tr('Löschen')}
+                  aria-label={tr('Ordnerregel entfernen ·') + ' ' + name}
                   onClick={() =>
                     open({
                       kind: 'confirm',
-                      title: 'Ordnerregel entfernen?',
-                      description:
-                        'Die Regel für „' +
-                        name +
-                        '“ wird entfernt. Der Ordner in Unraid bleibt erhalten.',
+                      title: tr('Ordnerregel entfernen?'),
+                      description: tr(
+                        'Die Regel für „{}“ wird entfernt. Der Ordner in Unraid bleibt erhalten.',
+                        name,
+                      ),
                       submit: () => save(replace(settings, rule, true)),
                     })
                   }
@@ -207,15 +219,15 @@ export function Rules() {
     <>
       <header className="page-title">
         <div>
-          <h1>Prüfregeln</h1>
-          <p>Wähle Prüfzeiten und automatische Updates für deine Container.</p>
+          <h1>{tr('Prüfregeln')}</h1>
+          <p>{tr('Wähle Prüfzeiten und automatische Updates für deine Container.')}</p>
         </div>
         <button
           className="primary"
           onClick={() => open({ kind: 'rule', rule: newRule('group', '', settings.defaults) })}
         >
           <Plus />
-          Neue Regel
+          {tr('Neue Regel')}
         </button>
       </header>
       <div className="panel listrow default-rule">
@@ -223,13 +235,15 @@ export function Rules() {
           <Timer />
         </span>
         <div className="grow">
-          <h3>Standardintervall</h3>
-          <p>{scheduleLabel(settings.defaults)} · Für Container ohne passende Regel</p>
+          <h3>{tr('Standardintervall')}</h3>
+          <p>
+            {scheduleLabel(settings.defaults)} {tr('· Für Container ohne passende Regel')}
+          </p>
         </div>
         <UpdateMode policy={settings.defaults} />
         <button
           className="icon"
-          aria-label="Standardintervall ändern"
+          aria-label={tr('Standardintervall ändern')}
           onClick={() => open({ kind: 'rule', rule: 'default' })}
         >
           <Pencil />
@@ -240,9 +254,11 @@ export function Rules() {
           <CirclePlay />
         </span>
         <span className="grow">
-          Auto-Updates nur für laufende Container
+          {tr('Auto-Updates nur für laufende Container')}
           <small>
-            Gestoppte Container kannst du weiterhin manuell aktualisieren. Sie bleiben dabei gestoppt.
+            {tr(
+              'Gestoppte Container kannst du weiterhin manuell aktualisieren. Sie bleiben dabei gestoppt.',
+            )}
           </small>
         </span>
         <input
@@ -256,9 +272,9 @@ export function Rules() {
       </label>
       <p className="help">
         <Info />
-        Vorrang haben einzelne Container, danach Gruppen
-        {data.folderView.folders.length > 0 && ', Unraid-Ordner'} und zuletzt Namensregeln. Innerhalb
-        einer Kategorie gilt der erste Treffer.
+        {tr('Vorrang haben einzelne Container, danach Gruppen')}
+        {data.folderView.folders.length > 0 && tr(', Unraid-Ordner')}{' '}
+        {tr('und zuletzt Namensregeln. Innerhalb einer Kategorie gilt der erste Treffer.')}
       </p>
       {kinds.map(([kind, title, Icon]) => {
         if (kind === 'folder') return <FolderRules key={kind} />
@@ -268,23 +284,27 @@ export function Rules() {
             <header className="toolbar">
               <h2>
                 <Icon />
-                {kind === 'group' ? 'Gruppen' : kind === 'match' ? 'Namensregeln' : 'Einzelne Container'}
+                {kind === 'group'
+                  ? tr('Gruppen')
+                  : kind === 'match'
+                    ? tr('Namensregeln')
+                    : tr('Einzelne Container')}
               </h2>
               <button
                 className="textbtn"
                 onClick={() => open({ kind: 'rule', rule: newRule(kind, '', settings.defaults) })}
               >
                 <Plus />
-                {title}
+                {kind === 'container' ? 'Container' : tr(title)}
               </button>
             </header>
             {!list.length && (
               <p className="placeholder">
                 {kind === 'group'
-                  ? 'Fasse mehrere Container für ein gemeinsames Intervall zusammen.'
+                  ? tr('Fasse mehrere Container für ein gemeinsames Intervall zusammen.')
                   : kind === 'match'
-                    ? 'Automatisch zuordnen, wenn der Name z. B. „nextcloud“ enthält.'
-                    : 'Überschreibe den Zeitplan für einen bestimmten Container.'}
+                    ? tr('Automatisch zuordnen, wenn der Name z. B. „nextcloud“ enthält.')
+                    : tr('Überschreibe den Zeitplan für einen bestimmten Container.')}
               </p>
             )}
             {list.map((r, i) => (
@@ -293,10 +313,10 @@ export function Rules() {
                   <ContainerMark container={containers.find((c) => c.name === r.name)} />
                 )}
                 <div className="grow">
-                  <h3>{kind === 'match' ? 'Enthält „' + r.name + '“' : r.name}</h3>
+                  <h3>{kind === 'match' ? tr('Enthält „{}“', r.name) : r.name}</h3>
                   <p>
-                    {scheduleLabel(r)} · {containers.filter((c) => c.source === r.id).length} von{' '}
-                    {containers.filter((c) => applies(r, c.name)).length} Treffern aktiv
+                    {scheduleLabel(r)} · {containers.filter((c) => c.source === r.id).length} {tr('von')}{' '}
+                    {containers.filter((c) => applies(r, c.name)).length} {tr('Treffern aktiv')}
                   </p>
                 </div>
                 <UpdateMode policy={r} />
@@ -305,7 +325,7 @@ export function Rules() {
                     <>
                       <button
                         className="icon"
-                        title="Nach oben"
+                        title={tr('Nach oben')}
                         disabled={!i}
                         onClick={() => move(r, list[i - 1])}
                       >
@@ -313,7 +333,7 @@ export function Rules() {
                       </button>
                       <button
                         className="icon"
-                        title="Nach unten"
+                        title={tr('Nach unten')}
                         disabled={i === list.length - 1}
                         onClick={() => move(r, list[i + 1])}
                       >
@@ -323,22 +343,22 @@ export function Rules() {
                   )}
                   <button
                     className="icon"
-                    title="Bearbeiten"
+                    title={tr('Bearbeiten')}
                     onClick={() => open({ kind: 'rule', rule: r })}
                   >
                     <Pencil />
                   </button>
                   <button
                     className="icon"
-                    title="Löschen"
+                    title={tr('Löschen')}
                     onClick={() =>
                       open({
                         kind: 'confirm',
-                        title: 'Regel entfernen?',
-                        description:
-                          '„' +
-                          r.name +
-                          '“ wird entfernt. Danach gilt die nächste passende Regel oder das Standardintervall.',
+                        title: tr('Regel entfernen?'),
+                        description: tr(
+                          '„{}“ wird entfernt. Danach gilt die nächste passende Regel oder das Standardintervall.',
+                          r.name,
+                        ),
                         submit: () => save(replace(settings, r, true)),
                       })
                     }
@@ -369,7 +389,7 @@ function Schedule({ policy, onChange }: { policy: Policy; onChange: (p: Partial<
   return (
     <>
       <label>
-        Prüfintervall
+        {tr('Prüfintervall')}
         <select
           value={custom ? -1 : value}
           onChange={(e) => {
@@ -390,12 +410,12 @@ function Schedule({ policy, onChange }: { policy: Policy; onChange: (p: Partial<
               {interval(m)}
             </option>
           ))}
-          <option value={-1}>Benutzerdefiniert</option>
+          <option value={-1}>{tr('Benutzerdefiniert')}</option>
         </select>
       </label>
       {custom && (
         <label>
-          Minuten (1 bis 43.200)
+          {tr('Minuten (1 bis 43.200)')}
           <input
             required
             type="number"
@@ -410,7 +430,7 @@ function Schedule({ policy, onChange }: { policy: Policy; onChange: (p: Partial<
       {(value > 0 || custom) && (
         <div className="schedule-time">
           <label>
-            Uhrzeit (optional)
+            {tr('Uhrzeit (optional)')}
             <input
               type="time"
               step={60}
@@ -431,8 +451,8 @@ function Schedule({ policy, onChange }: { policy: Policy; onChange: (p: Partial<
             <button
               type="button"
               className="icon"
-              aria-label="Uhrzeit entfernen"
-              title="Uhrzeit entfernen"
+              aria-label={tr('Uhrzeit entfernen')}
+              title={tr('Uhrzeit entfernen')}
               onClick={() => onChange({ start: undefined })}
             >
               <X />
@@ -440,7 +460,7 @@ function Schedule({ policy, onChange }: { policy: Policy; onChange: (p: Partial<
           )}
           {start && value > 1440 && (
             <label>
-              Startdatum
+              {tr('Startdatum')}
               <input
                 type="date"
                 required
@@ -451,8 +471,12 @@ function Schedule({ policy, onChange }: { policy: Policy; onChange: (p: Partial<
           )}
           <small>
             {start
-              ? `${scheduleLabel(policy)} Uhr · ${start.timeZone}. Manuelle Prüfungen verschieben den Zeitplan nicht.`
-              : 'Ohne Uhrzeit beginnt das Intervall nach jeder Prüfung neu.'}
+              ? tr(
+                  '{} Uhr · {}. Manuelle Prüfungen verschieben den Zeitplan nicht.',
+                  scheduleLabel(policy),
+                  start.timeZone,
+                )
+              : tr('Ohne Uhrzeit beginnt das Intervall nach jeder Prüfung neu.')}
           </small>
         </div>
       )}
@@ -485,7 +509,11 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
     (f) => !settings.rules.some((row) => row.id !== r.id && row.folderId === f.id),
   )
   const folder = folders.find((f) => f.id === r.folderId)
-  const title = isDefault ? 'Standardintervall' : existing ? 'Regel bearbeiten' : 'Neue Regel'
+  const title = isDefault
+    ? tr('Standardintervall')
+    : existing
+      ? tr('Regel bearbeiten')
+      : tr('Neue Regel')
   return (
     <Modal title={title}>
       <Form submit={() => save(updated)}>
@@ -502,7 +530,7 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
                       key={k}
                       onClick={() => patch({ kind: k, name: '', members: [], folderId: undefined })}
                     >
-                      {n}
+                      {k === 'container' ? 'Container' : tr(n)}
                     </button>
                   ))}
               </div>
@@ -510,7 +538,7 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
             {r.kind === 'folder' ? (
               <>
                 <label>
-                  Unraid-Ordner
+                  {tr('Unraid-Ordner')}
                   <select
                     required
                     disabled={existing}
@@ -520,7 +548,7 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
                       patch({ folderId: selected?.id, name: selected?.name || '' })
                     }}
                   >
-                    <option value="">Auswählen …</option>
+                    <option value="">{tr('Auswählen …')}</option>
                     {folders.map((f) => (
                       <option key={f.id} value={f.id}>
                         {f.name} ({f.members.length})
@@ -529,8 +557,9 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
                   </select>
                 </label>
                 <small>
-                  Die Regel gilt auch für Container, die später in diesen Ordner kommen. Einzelne
-                  Container und Gruppen haben Vorrang.
+                  {tr(
+                    'Die Regel gilt auch für Container, die später in diesen Ordner kommen. Einzelne Container und Gruppen haben Vorrang.',
+                  )}
                 </small>
               </>
             ) : r.kind === 'container' ? (
@@ -542,7 +571,7 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
                   value={r.name}
                   onChange={(e) => patch({ name: e.target.value })}
                 >
-                  <option value="">Auswählen …</option>
+                  <option value="">{tr('Auswählen …')}</option>
                   {Array.from(new Set([...all, ...(r.name ? [r.name] : [])])).map((n) => (
                     <option key={n}>{n}</option>
                   ))}
@@ -550,10 +579,10 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
               </label>
             ) : (
               <label>
-                {r.kind === 'group' ? 'Gruppenname' : 'Containername enthält'}
+                {r.kind === 'group' ? tr('Gruppenname') : tr('Containername enthält')}
                 <input
                   value={r.name}
-                  placeholder={r.kind === 'group' ? 'z. B. Medienserver' : 'z. B. nextcloud'}
+                  placeholder={r.kind === 'group' ? tr('z. B. Medienserver') : tr('z. B. nextcloud')}
                   maxLength={100}
                   onChange={(e) => patch({ name: e.target.value })}
                   required
@@ -565,10 +594,10 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
                 <div className="search">
                   <Search />
                   <input
-                    aria-label="Container filtern"
+                    aria-label={tr('Container filtern')}
                     value={query}
                     onChange={(e) => search(e.target.value)}
-                    placeholder={'Container auswählen (' + r.members.length + ')'}
+                    placeholder={tr('Container auswählen (') + r.members.length + ')'}
                   />
                 </div>
                 <div>
@@ -600,12 +629,18 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
           <details open={r.kind === 'folder'}>
             <summary>
               {isDefault
-                ? `${active.length} Container ohne passende Regel`
-                : `Wirksam für ${active.length} Container`}
+                ? language === 'en'
+                  ? `${containerCount(active.length)} without a matching rule`
+                  : `${active.length} Container ohne passende Regel`
+                : language === 'en'
+                  ? `Applies to ${containerCount(active.length)}`
+                  : `Wirksam für ${active.length} Container`}
             </summary>
             <Members names={active.map((c) => c.name)} />
             {folder && folder.members.length > active.length && (
-              <small>{folder.members.length - active.length} durch andere Regeln festgelegt</small>
+              <small>
+                {folder.members.length - active.length} {tr('durch andere Regeln festgelegt')}
+              </small>
             )}
           </details>
         )}
@@ -624,28 +659,29 @@ export function RuleEditor({ rule }: { rule: Rule | 'default' }) {
             >
               <option value="allowed">
                 {settings.runningOnly
-                  ? 'Standard · Auto nur im Betrieb'
-                  : 'Standard · Auto auch gestoppt'}
+                  ? tr('Standard · Auto nur im Betrieb')
+                  : tr('Standard · Auto auch gestoppt')}
               </option>
-              <option value="running">Auto nur im Betrieb</option>
-              <option value="blocked">Updates deaktivieren</option>
+              <option value="running">{tr('Auto nur im Betrieb')}</option>
+              <option value="blocked">{tr('Updates deaktivieren')}</option>
             </select>
           </label>
         )}
         {r.updates === 'blocked' ? (
           <small>
-            Manuelle und automatische Installationen sind gesperrt. Wähle „Nur manuell“ als
-            Prüfintervall, um auch geplante Prüfungen auszuschalten.
+            {tr(
+              'Manuelle und automatische Installationen sind gesperrt. Wähle „Nur manuell“ als Prüfintervall, um auch geplante Prüfungen auszuschalten.',
+            )}
           </small>
         ) : (
           <label className="switch">
             <span>
-              Automatisch aktualisieren
+              {tr('Automatisch aktualisieren')}
               <small>
-                {!r.minutes ? 'Wähle dafür ein Prüfintervall.' : 'Nur bei geplanten Prüfungen.'}
+                {!r.minutes ? tr('Wähle dafür ein Prüfintervall.') : tr('Nur bei geplanten Prüfungen.')}
                 {!!r.minutes &&
                   r.kind !== 'container' &&
-                  ' DockOttr selbst braucht eine eigene Containerregel.'}
+                  ' ' + tr('DockOttr selbst braucht eine eigene Containerregel.')}
               </small>
             </span>
             <input

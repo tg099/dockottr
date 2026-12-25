@@ -58,6 +58,16 @@ test('completed update filters include older installations and exclude scans, re
   assert.equal(ids('all').length, 12)
 })
 
+test('English search finds translated messages in the original history without rewriting them', () => {
+  const found = history({ language: 'en', query: 'UPDATED Automatically', filter: 'installed' })
+  assert.equal(found.matches, 1)
+  assert.equal(found.entries[0].message, 'web · Automatisch aktualisiert')
+  assert.equal(history({ language: 'en', query: 'containers checked' }).matches, 1)
+  assert.equal(history({ language: 'en', query: 'EXAMPLE/web' }).matches, 1)
+  assert.equal(history({ language: 'de', query: 'automatisch aktualisiert' }).matches, 2)
+  assert.throws(() => history({ language: 'invalid' }))
+})
+
 test('history can filter retained entries outside the dashboard window', () => {
   db.exec(`
     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 205)

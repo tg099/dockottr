@@ -1,3 +1,4 @@
+import { tr, locale, language, msg } from './language.ts'
 import { useEffect, useState } from 'react'
 import {
   Trash2,
@@ -25,8 +26,9 @@ export function EventContent({ event }: { event: EventItem }) {
   const container = name && data.containers.find((c) => c.name === name && (!image || c.image === image))
   const Icon = level === 'error' ? AlertCircle : level === 'success' ? CheckCircle2 : Info
   const tone = level === 'error' ? 'red' : level === 'success' ? 'green' : 'blue'
-  const status = level === 'error' ? 'Fehler' : level === 'success' ? 'Erfolg' : 'Information'
-  const action = name && event.kind === 'available' ? name + ' · ' + eventLabels.available : message
+  const status = level === 'error' ? tr('Fehler') : level === 'success' ? tr('Erfolg') : 'Information'
+  const action =
+    name && event.kind === 'available' ? name + ' · ' + tr(eventLabels.available) : msg(message)
   return (
     <>
       <span className="symbol" role="img" aria-label={status}>
@@ -61,7 +63,13 @@ export function HistoryView() {
     const timer = setTimeout(
       async () => {
         const since = hours ? Date.now() - hours * 3600000 : 0
-        const params = new URLSearchParams({ query, filter, since: String(since), page: String(page) })
+        const params = new URLSearchParams({
+          language,
+          query,
+          filter,
+          since: String(since),
+          page: String(page),
+        })
         try {
           const history = await api<HistoryPage>('history?' + params)
           if (active) {
@@ -78,7 +86,7 @@ export function HistoryView() {
       active = false
       clearTimeout(timer)
     }
-  }, [query, filter, hours, page, latest, minute])
+  }, [query, filter, hours, page, latest, minute, language])
   const events = result?.entries ?? []
   function reset() {
     setQuery('')
@@ -90,11 +98,15 @@ export function HistoryView() {
     <>
       <header className="page-title">
         <div>
-          <h1>Verlauf</h1>
+          <h1>{tr('Verlauf')}</h1>
           <p>
             {result
-              ? `${result.total.toLocaleString('de-DE')} von ${historyLimit.toLocaleString('de-DE')} Einträgen gespeichert`
-              : 'Lade Verlauf …'}
+              ? tr(
+                  '{} von {} Einträgen gespeichert',
+                  result.total.toLocaleString(locale),
+                  historyLimit.toLocaleString(locale),
+                )
+              : tr('Lade Verlauf …')}
           </p>
         </div>
         {admin && (
@@ -104,18 +116,19 @@ export function HistoryView() {
             onClick={() =>
               open({
                 kind: 'confirm',
-                title: 'Gesamten Verlauf löschen?',
-                label: 'Verlauf löschen',
-                description:
+                title: tr('Gesamten Verlauf löschen?'),
+                label: tr('Verlauf löschen'),
+                description: tr(
                   'Alle Einträge werden endgültig gelöscht, auch die ausgeblendeten. Die letzten Prüfergebnisse, Zeitpläne und Einstellungen bleiben erhalten.',
+                ),
                 submit: async () => {
-                  await run('history/clear', { confirm: true }, 'Verlauf gelöscht.')
+                  await run('history/clear', { confirm: true }, tr('Verlauf gelöscht.'))
                   reset()
                 },
               })
             }
           >
-            <Trash2 /> Verlauf löschen
+            <Trash2 /> {tr('Verlauf löschen')}
           </button>
         )}
       </header>
@@ -125,9 +138,9 @@ export function HistoryView() {
             <Search />
             <input
               type="search"
-              placeholder="Container, Image oder Meldung …"
+              placeholder={tr('Container, Image oder Meldung …')}
               maxLength={200}
-              aria-label="Verlauf durchsuchen"
+              aria-label={tr('Verlauf durchsuchen')}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
@@ -136,7 +149,7 @@ export function HistoryView() {
             />
           </div>
           <select
-            aria-label="Ereignisart"
+            aria-label={tr('Ereignisart')}
             value={filter}
             onChange={(e) => {
               setFilter(e.target.value as HistoryFilter)
@@ -145,49 +158,52 @@ export function HistoryView() {
           >
             {Object.entries(historyFilters).map(([value, name]) => (
               <option key={value} value={value}>
-                {name}
+                {tr(name)}
               </option>
             ))}
           </select>
           <select
-            aria-label="Zeitraum"
+            aria-label={tr('Zeitraum')}
             value={hours}
             onChange={(e) => {
               setHours(Number(e.target.value))
               setPage(1)
             }}
           >
-            <option value={0}>Gesamter Zeitraum</option>
-            <option value={1}>Letzte Stunde</option>
-            <option value={24}>Letzte 24 Stunden</option>
-            <option value={168}>Letzte 7 Tage</option>
-            <option value={720}>Letzte 30 Tage</option>
+            <option value={0}>{tr('Gesamter Zeitraum')}</option>
+            <option value={1}>{tr('Letzte Stunde')}</option>
+            <option value={24}>{tr('Letzte 24 Stunden')}</option>
+            <option value={168}>{tr('Letzte 7 Tage')}</option>
+            <option value={720}>{tr('Letzte 30 Tage')}</option>
           </select>
         </div>
         {result && (
           <div className="history-navigation">
-            <span aria-live="polite">{result.matches.toLocaleString('de-DE')} Treffer</span>
+            <span aria-live="polite">
+              {result.matches.toLocaleString(locale)}{' '}
+              {language === 'en' && result.matches === 1 ? 'match' : tr('Treffer')}
+            </span>
             {(query || filter !== 'all' || hours > 0) && (
               <button className="textbtn" onClick={reset}>
-                <RotateCcw /> Filter zurücksetzen
+                <RotateCcw /> {tr('Filter zurücksetzen')}
               </button>
             )}
             {result.pages > 1 && (
               <div className="acts">
                 <button
                   className="icon"
-                  aria-label="Vorherige Seite"
+                  aria-label={tr('Vorherige Seite')}
                   disabled={result.page === 1}
                   onClick={() => setPage(result.page - 1)}
                 >
                   <ChevronLeft />
                 </button>
                 <span>
-                  Seite {result.page} von {result.pages}
+                  {tr('Seite')} {result.page} {tr('von')} {result.pages}
                 </span>
                 <button
                   className="icon"
-                  aria-label="Nächste Seite"
+                  aria-label={tr('Nächste Seite')}
                   disabled={result.page === result.pages}
                   onClick={() => setPage(result.page + 1)}
                 >
@@ -199,7 +215,7 @@ export function HistoryView() {
         )}
         {error && (
           <p className="placeholder" role="alert">
-            {error}
+            {msg(error)}
           </p>
         )}
         {!error &&
@@ -207,15 +223,15 @@ export function HistoryView() {
             <div className="listrow event" key={e.id}>
               <EventContent event={e} />
               <time dateTime={new Date(e.time).toISOString()}>
-                {new Date(e.time).toLocaleString('de-DE')}
+                {new Date(e.time).toLocaleString(locale)}
               </time>
             </div>
           ))}
         {!error && result && !events.length && (
           <p className="placeholder">
             {result.total
-              ? 'Keine passenden Einträge. Ändere die Filter oder die Suche.'
-              : 'Noch keine Einträge.'}
+              ? tr('Keine passenden Einträge. Ändere die Filter oder die Suche.')
+              : tr('Noch keine Einträge.')}
           </p>
         )}
       </section>

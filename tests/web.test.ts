@@ -197,6 +197,13 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   }
   assert.ok(initial.store)
   assert.equal((await (await request('state', undefined, viewerCookie)).json()).store, undefined)
+  assert.equal((await request('store/drives', {})).status, 401)
+  assert.equal((await request('store/drives', {}, viewerCookie)).status, 403)
+  assert.equal((await post('store/drives', {})).status, 400)
+  assert.equal(
+    (await post('store/install', { ...install, storage: { media: { root: '/etc' } } })).status,
+    409,
+  )
   assert.equal((await request('store/install', install)).status, 401)
   assert.equal((await request('store/install', install, viewerCookie)).status, 403)
   assert.equal((await post('store/install', { ...install, image: 'untrusted' })).status, 400)
@@ -236,7 +243,11 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   assert.equal((await post('update-all', { targets: [] })).status, 400)
   assert.equal((await post('update-all', batch)).status, 409)
   const delivered: string[] = []
+  let delivery = ''
   const receiver = createEngine((req, res) => {
+    req.on('data', (chunk) => {
+      delivery += chunk
+    })
     delivered.push(String(req.headers['x-gotify-key']))
     res.end()
   }).listen(0, '127.0.0.1')
@@ -262,13 +273,18 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   assert.equal((await post(endpoint, { ...change, secret: 'ignored', enabled: true })).status, 200)
   assert.deepEqual((await state()).channels[0], { ...savedChannel, events: change.events })
   assert.equal((await post('channels', { ...channel, events: ['available'] })).status, 200)
+  assert.equal((await post(endpoint, { ...change, language: 'system' })).status, 400)
+  assert.equal((await post(endpoint, { ...change, language: 'en' })).status, 200)
   assert.equal((await post(endpoint, { action: 'events', events: [] })).status, 200)
+  assert.equal((await state()).channels[0].language, 'en')
   assert.deepEqual(
     (await state()).channels.map((c) => c.events),
     [[], ['available']],
   )
   assert.equal((await post(endpoint, { action: 'test' })).status, 200)
   assert.deepEqual(delivered, ['hidden-key'])
+  assert.match(JSON.parse(delivery).title, /Test message/)
+  assert.match(JSON.parse(delivery).message, /Gotify connection is working/)
   const serialized = JSON.stringify(await state())
   assert.ok(!serialized.includes(channel.secret) && !serialized.includes(channel.url))
   assert.deepEqual(

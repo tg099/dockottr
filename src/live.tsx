@@ -1,3 +1,4 @@
+import { tr, msg } from './language.ts'
 import { useEffect, useState } from 'react'
 import { api, errorText } from './ui.tsx'
 import { clock } from './measurements.ts'
@@ -50,15 +51,17 @@ export function LiveStatus({ live }: { live: ReturnType<typeof useLive> }) {
     <>
       {live.error && (
         <p role="alert" className="notice red">
-          {live.error}
+          {msg(live.error)}
         </p>
       )}
       {live.data?.warnings.map((w) => (
-        <p className="notice warning" key={w}>
-          {w}
+        <p className="notice warning" key={msg(w)}>
+          {msg(w)}
         </p>
       ))}
-      {!live.error && !live.data?.time && <p className="notice">Warte auf die erste Docker-Messung …</p>}
+      {!live.error && !live.data?.time && (
+        <p className="notice">{tr('Warte auf die erste Docker-Messung …')}</p>
+      )}
     </>
   )
 }
@@ -66,7 +69,7 @@ export function Updated({ data }: { data?: Live }) {
   return data?.time ? (
     <span className="updated">
       <i className={'dot ' + (data.warnings.length ? 'off' : '')} />
-      Stand {clock(data.time)} · {data.interval / 1000} s Takt
+      {tr('Stand')} {clock(data.time)} · {data.interval / 1000} {tr('s Takt')}
     </span>
   ) : null
 }

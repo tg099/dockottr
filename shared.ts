@@ -104,7 +104,7 @@ export const notificationEvents = [
   'healthRestored',
 ] as const
 export type NotificationEvent = (typeof notificationEvents)[number]
-export const eventLabels: Record<NotificationEvent, string> = {
+export const eventLabels = {
   healthFailed: 'Container gestört',
   healthRestored: 'Container wieder bereit',
   available: 'Update verfügbar',
@@ -113,12 +113,13 @@ export const eventLabels: Record<NotificationEvent, string> = {
   autoFailed: 'Automatisches Update fehlgeschlagen',
   manualUpdated: 'Manuell aktualisiert',
   manualFailed: 'Manuelles Update fehlgeschlagen',
-}
+} as const satisfies Record<NotificationEvent, string>
 export type Channel = {
   id: string
   service: (typeof services)[number]
   name: string
   enabled: boolean
+  language?: 'en' | 'de'
   events: NotificationEvent[]
   url: string
   target: string
@@ -176,7 +177,7 @@ export const historyFilters = {
   error: 'Alle Fehler',
   success: 'Alle Erfolge',
   info: 'Alle Hinweise',
-}
+} as const
 export type HistoryFilter = keyof typeof historyFilters
 export const historyLimit = 10000
 export type HistoryPage = {
@@ -191,11 +192,58 @@ export const storeApps = {
   immich: { name: 'Immich', port: 2283, internal: 2283 },
 }
 export type AppId = keyof typeof storeApps
+export type StoreDrive = {
+  path: string
+  filesystem: string
+  free: number
+  total: number
+}
+export type StorageTarget = { root: string; folder?: string }
+export type AppStorage = Partial<Record<'media' | 'config' | 'postgres', StorageTarget>>
+export function storageTargets(store: StoreState, storage?: AppStorage): Required<AppStorage> {
+  return {
+    media: storage?.media ?? { root: store.media },
+    config: storage?.config ?? { root: store.root },
+    postgres: storage?.postgres ?? { root: '' },
+  }
+}
+export function validFolder(folder: string) {
+  return (
+    folder.length <= 160 &&
+    folder
+      .split('/')
+      .every(
+        (part) =>
+          !!part && part === part.trim() && !part.startsWith('.') && !/[:\\\x00-\x1f\x7f]/.test(part),
+      )
+  )
+}
+export function storageBase({ root, folder }: StorageTarget) {
+  return root.replace(/\/+$/, '') + (folder ? '/' + folder : '')
+}
+export function databaseDrive(drive: StoreDrive) {
+  return (
+    ['ext4', 'xfs', 'btrfs', 'zfs'].includes(drive.filesystem) &&
+    !/^\/mnt\/user0?(\/|$)/.test(drive.path)
+  )
+}
 export type StoreState = {
   ports: number[]
   root: string
   media: string
-  existing: Partial<Record<AppId, { name: string; managed: boolean; url?: string }>>
+  roots: string[]
+  drives?: StoreDrive[]
+  existing: Partial<
+    Record<
+      AppId,
+      {
+        name: string
+        managed: boolean
+        url?: string
+        mounts?: { service: string; source: string; destination: string }[]
+      }
+    >
+  >
   active?: AppId
   failure?: { app: AppId; message: string }
 }

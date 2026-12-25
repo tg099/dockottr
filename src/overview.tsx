@@ -1,3 +1,4 @@
+import { tr, locale, msg } from './language.ts'
 import { useState } from 'react'
 import { Otter } from './otter.tsx'
 import {
@@ -48,7 +49,7 @@ const statuses = {
   error: ['Prüffehler', 'red', AlertCircle],
   fixed: ['Fixiert', 'neutral', Pin],
 } as const
-const states: Record<string, string> = {
+const states = {
   running: 'Läuft',
   exited: 'Gestoppt',
   created: 'Erstellt',
@@ -56,6 +57,9 @@ const states: Record<string, string> = {
   restarting: 'Wird neu gestartet',
   dead: 'Inaktiv',
   removing: 'Wird entfernt',
+} as const
+function stateLabel(state: string) {
+  return Object.hasOwn(states, state) ? tr(states[state as keyof typeof states]) : state
 }
 function Status({ c }: { c: Container }) {
   if (c.updatePhase) {
@@ -64,7 +68,7 @@ function Status({ c }: { c: Container }) {
       <span className={'badge ' + (waiting ? 'neutral' : 'blue')}>
         {waiting ? <ListOrdered /> : <LoaderCircle className="spin" />}
         {
-          { queued: 'Vorgemerkt', checking: 'Prüfe Image', installing: 'Wird aktualisiert' }[
+          { queued: tr('Vorgemerkt'), checking: tr('Prüfe Image'), installing: tr('Wird aktualisiert') }[
             c.updatePhase
           ]
         }
@@ -73,9 +77,9 @@ function Status({ c }: { c: Container }) {
   }
   const [label, color, Icon] = statuses[c.status]
   return (
-    <span title={c.detail || label} className={'badge ' + color}>
+    <span title={msg(c.detail) || tr(label)} className={'badge ' + color}>
       <Icon />
-      {label}
+      {tr(label)}
     </span>
   )
 }
@@ -129,9 +133,16 @@ export function Overview() {
     <>
       <header className="page-title overview-title">
         <div>
-          <h1>Updateübersicht</h1>
+          <h1>{tr('Updateübersicht')}</h1>
           <p role="status">
-            {busy || (!latest ? 'Noch keine Prüfung' : <>Letzte Prüfung · {formatTime(latest)}</>)}
+            {msg(busy) ||
+              (!latest ? (
+                tr('Noch keine Prüfung')
+              ) : (
+                <>
+                  {tr('Letzte Prüfung ·')} {formatTime(latest)}
+                </>
+              ))}
           </p>
         </div>
         {admin && (
@@ -142,7 +153,7 @@ export function Overview() {
               onClick={() => run('check', {}).catch(fail)}
             >
               <RefreshCw className={data.checking ? 'spin' : ''} />
-              {data.checking ? 'Prüfe …' : 'Jetzt prüfen'}
+              {data.checking ? tr('Prüfe …') : tr('Jetzt prüfen')}
             </button>
             <button
               className="primary"
@@ -150,7 +161,7 @@ export function Overview() {
               onClick={() => open({ kind: 'update-all', targets })}
             >
               <Download />
-              Alle aktualisieren
+              {tr('Alle aktualisieren')}
               {targets.length > 0 && <span className="update-count">{targets.length}</span>}
             </button>
           </div>
@@ -167,12 +178,12 @@ export function Overview() {
               onClick={() => select(filter === id ? 'all' : id)}
             >
               <span className="metric-text">
-                <span>{label}</span>
+                <span>{tr(label)}</span>
                 <strong>{total ? all.length : all.filter((c) => c.status === id).length}</strong>
                 {total && (
                   <small>
                     <i className="dot" />
-                    {running} aktiv
+                    {running} {tr('aktiv')}
                   </small>
                 )}
               </span>
@@ -202,26 +213,26 @@ export function Overview() {
       </div>
       {folderView.error && (
         <p className="notice warning" role="alert">
-          {folderView.error}{' '}
-          {settings.folderError && 'Updates ohne eigene Container- oder Gruppenregel pausieren.'}
+          {msg(folderView.error)}{' '}
+          {settings.folderError && tr('Updates ohne eigene Container- oder Gruppenregel pausieren.')}
         </p>
       )}
       <section className="panel inventory">
         <div className="toolbar">
           <h2>
-            Container <span className="count">{items.length}</span>
+            {tr('Container')} <span className="count">{items.length}</span>
           </h2>
           <div className="tools">
             <div className="search">
               <Search />
               <input
-                placeholder="Container suchen …"
-                aria-label="Container suchen"
+                placeholder={tr('Container suchen …')}
+                aria-label={tr('Container suchen')}
                 value={search}
                 onChange={(e) => find(e.target.value)}
               />
               {search && (
-                <button className="icon" aria-label="Suche löschen" onClick={() => find('')}>
+                <button className="icon" aria-label={tr('Suche löschen')} onClick={() => find('')}>
                   <X />
                 </button>
               )}
@@ -240,15 +251,15 @@ export function Overview() {
         {show && (
           <div className="filters">
             <label>
-              Auswahl
+              {tr('Auswahl')}
               <select value={extra} onChange={(e) => setExtra(e.target.value)}>
-                <option value="">Alle Container</option>
-                <option value="running">Aktiv</option>
-                <option value="stopped">Inaktiv</option>
-                <option value="auto">Auto-Update</option>
-                <option value="blocked">Updates gesperrt</option>
-                <option value="manual">Nur manuell</option>
-                <option value="fixed">Fixiertes Image</option>
+                <option value="">{tr('Alle Container')}</option>
+                <option value="running">{tr('Aktiv')}</option>
+                <option value="stopped">{tr('Inaktiv')}</option>
+                <option value="auto">{tr('Auto-Update')}</option>
+                <option value="blocked">{tr('Updates gesperrt')}</option>
+                <option value="manual">{tr('Nur manuell')}</option>
+                <option value="fixed">{tr('Fixiertes Image')}</option>
                 {!!folderView.folders.length && (
                   <optgroup label="Unraid · FolderView2">
                     {folderView.folders.map((f) => (
@@ -259,23 +270,23 @@ export function Overview() {
                   </optgroup>
                 )}
                 {extra.startsWith('folder:') && !folder && (
-                  <option value={extra}>Ordner nicht verfügbar</option>
+                  <option value={extra}>{tr('Ordner nicht verfügbar')}</option>
                 )}
                 {settings.rules
                   .filter((r) => r.kind === 'group')
                   .map((r) => (
                     <option key={r.id} value={r.id}>
-                      Gruppe · {r.name}
+                      {tr('Gruppe ·')} {r.name}
                     </option>
                   ))}
               </select>
             </label>
             <label>
-              Sortierung
+              {tr('Sortierung')}
               <select value={sort} onChange={(e) => setSort(e.target.value)}>
-                <option value="status">Update-Status</option>
+                <option value="status">{tr('Update-Status')}</option>
                 <option value="name">Name</option>
-                <option value="time">Letzte Prüfung</option>
+                <option value="time">{tr('Letzte Prüfung')}</option>
               </select>
             </label>
             <button
@@ -287,7 +298,7 @@ export function Overview() {
                 find('')
               }}
             >
-              Zurücksetzen
+              {tr('Zurücksetzen')}
             </button>
           </div>
         )}
@@ -301,20 +312,24 @@ export function Overview() {
                 onClick={() => open({ kind: 'rule', rule: folderRule(data.settings, folder) })}
               >
                 <SlidersHorizontal />
-                Ordnerregel
+                {tr('Ordnerregel')}
               </button>
             )}
-            <button className="icon" aria-label="Ordnerfilter entfernen" onClick={() => setExtra('')}>
+            <button
+              className="icon"
+              aria-label={tr('Ordnerfilter entfernen')}
+              onClick={() => setExtra('')}
+            >
               <X />
             </button>
           </div>
         )}
         <div className="row heading">
-          <span>Name / Image</span>
-          <span>Update-Status</span>
-          <span>Prüfintervall</span>
-          <span>Zuletzt geprüft</span>
-          <span>Aktionen</span>
+          <span>{tr('Name / Image')}</span>
+          <span>{tr('Update-Status')}</span>
+          <span>{tr('Prüfintervall')}</span>
+          <span>{tr('Zuletzt geprüft')}</span>
+          <span>{tr('Aktionen')}</span>
         </div>
         {items.map((c) => {
           const active = c.state === 'running'
@@ -326,7 +341,7 @@ export function Overview() {
               <button className="identity" onClick={detail}>
                 <span className="symbol">
                   <ContainerMark container={c} />
-                  <i className={'dot ' + (active ? '' : 'off')} title={states[c.state]} />
+                  <i className={'dot ' + (active ? '' : 'off')} title={stateLabel(c.state)} />
                 </span>
                 <span className="names">
                   <strong title={c.name}>{c.name}</strong>
@@ -336,12 +351,12 @@ export function Overview() {
               <button className="status" onClick={detail}>
                 <Status c={c} />
               </button>
-              <div className="interval" title={c.blocked || ruleLabel(source)}>
+              <div className="interval" title={msg(c.blocked) || ruleLabel(source)}>
                 <span>
                   {c.blocked ? (
-                    <LockKeyhole aria-label="Updates gesperrt" />
+                    <LockKeyhole aria-label={tr('Updates gesperrt')} />
                   ) : c.auto ? (
-                    <Zap aria-label="Auto-Update" />
+                    <Zap aria-label={tr('Auto-Update')} />
                   ) : (
                     <Clock3 />
                   )}
@@ -349,16 +364,16 @@ export function Overview() {
                 </span>
                 <small>
                   {c.blocked
-                    ? 'Gesperrt · '
+                    ? tr('Gesperrt ·') + ' '
                     : c.autoPaused
-                      ? 'Auto pausiert · '
+                      ? tr('Auto pausiert ·') + ' '
                       : c.auto
                         ? 'Auto · '
                         : ''}
                   {ruleLabel(source)}
                 </small>
               </div>
-              <span className="last" title={c.time ? new Date(c.time).toLocaleString('de-DE') : ''}>
+              <span className="last" title={c.time ? new Date(c.time).toLocaleString(locale) : ''}>
                 {formatTime(c.time)}
               </span>
               <div className="acts">
@@ -367,8 +382,8 @@ export function Overview() {
                     {install ? (
                       <button
                         className="icon update"
-                        aria-label={'Aktualisieren · ' + c.name}
-                        title="Aktualisieren"
+                        aria-label={tr('Aktualisieren ·') + ' ' + c.name}
+                        title={tr('Aktualisieren')}
                         disabled={!!c.updatePhase || noUpdate}
                         onClick={() => open({ kind: 'update', c })}
                       >
@@ -378,8 +393,8 @@ export function Overview() {
                       <button
                         className="icon"
                         disabled={!!c.updatePhase || noCheck}
-                        aria-label={'Prüfen · ' + c.name}
-                        title="Jetzt prüfen"
+                        aria-label={tr('Prüfen ·') + ' ' + c.name}
+                        title={tr('Jetzt prüfen')}
                         onClick={() => run('check', { id: c.id }).catch(fail)}
                       >
                         <RefreshCw />
@@ -387,8 +402,8 @@ export function Overview() {
                     )}
                     <button
                       className="icon"
-                      title="Individuelle Regel"
-                      aria-label={'Regel · ' + c.name}
+                      title={tr('Individuelle Regel')}
+                      aria-label={tr('Regel ·') + ' ' + c.name}
                       onClick={() =>
                         open({
                           kind: 'rule',
@@ -415,7 +430,7 @@ export function Overview() {
         {!items.length && (
           <div className="empty">
             <Layers3 />
-            <h3>{all.length ? 'Keine Treffer' : 'Keine Container'}</h3>
+            <h3>{all.length ? tr('Keine Treffer') : tr('Keine Container')}</h3>
             {all.length > 0 && (
               <button
                 className="textbtn"
@@ -425,7 +440,7 @@ export function Overview() {
                   find('')
                 }}
               >
-                Alle Container anzeigen
+                {tr('Alle Container anzeigen')}
               </button>
             )}
           </div>
@@ -446,7 +461,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
   const allowed = admin && !c.blocked && c.status === 'available'
   const next = current.nextCheck
   return (
-    <Modal title={update ? 'Update installieren' : 'Containerdetails'}>
+    <Modal title={update ? tr('Update installieren') : tr('Containerdetails')}>
       <div className="summary">
         <ContainerMark container={live || c} />
         <div>
@@ -458,7 +473,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
         <Status c={live || c} />
         <span className="inline">
           {running ? <PlayCircle /> : <PauseCircle />}
-          {states[c.state] || c.state}
+          {stateLabel(c.state)}
         </span>
       </div>
       {c.detail && (
@@ -468,10 +483,10 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
           }
         >
           {(c.status === 'error' || c.status === 'available') && <Otter mood="sad" />}
-          {c.detail}
+          {msg(c.detail)}
         </p>
       )}
-      {c.blocked && <p className="notice">{c.blocked}</p>}
+      {c.blocked && <p className="notice">{msg(c.blocked)}</p>}
       <dl>
         {!update && (
           <>
@@ -479,49 +494,49 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
               <>
                 <dt>
                   <Folder />
-                  Unraid-Ordner
+                  {tr('Unraid-Ordner')}
                 </dt>
                 <dd>{folder.name}</dd>
               </>
             )}
             <dt>
               <Timer />
-              Prüfintervall
+              {tr('Prüfintervall')}
             </dt>
             <dd>
               {scheduleLabel(current)} · {ruleLabel(source)}
             </dd>
             <dt>
               <History />
-              Letzte Prüfung
+              {tr('Letzte Prüfung')}
             </dt>
-            <dd>{current.time ? new Date(current.time).toLocaleString('de-DE') : 'Ausstehend'}</dd>
-            <dt>Nächste Prüfung</dt>
+            <dd>{current.time ? new Date(current.time).toLocaleString(locale) : tr('Ausstehend')}</dd>
+            <dt>{tr('Nächste Prüfung')}</dt>
             <dd>
               {next == null
-                ? 'Manuell'
+                ? tr('Manuell')
                 : Date.now() >= next
-                  ? 'In Kürze'
-                  : new Date(next).toLocaleString('de-DE', {
+                  ? tr('In Kürze')
+                  : new Date(next).toLocaleString(locale, {
                       dateStyle: 'medium',
                       timeStyle: 'short',
                       timeZone: current.start?.timeZone,
                     })}
               {current.start && <small>{current.start.timeZone}</small>}
             </dd>
-            <dt>Auto-Update</dt>
+            <dt>{tr('Auto-Update')}</dt>
             <dd>
               {!current.auto || current.blocked
-                ? 'Aus'
+                ? tr('Aus')
                 : current.autoPaused
-                  ? 'Pausiert bis zum Start'
-                  : 'Aktiv'}
+                  ? tr('Pausiert bis zum Start')
+                  : tr('Aktiv')}
             </dd>
           </>
         )}
         {c.local && (
           <>
-            <dt>Lokal</dt>
+            <dt>{tr('Lokal')}</dt>
             <dd>
               <code title={c.local}>{c.local.slice(0, 21)}…</code>
             </dd>
@@ -544,7 +559,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
           </a>
           <a className="secondary" href={'#statistics?name=' + encodeURIComponent(c.name)}>
             <Activity />
-            Statistik
+            {tr('Statistik')}
           </a>
           {admin && (
             <a className="secondary" href={'#logs?name=' + encodeURIComponent(c.name)}>
@@ -555,15 +570,21 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
         </div>
       )}
       {update ? (
-        <Form label="Jetzt aktualisieren" submit={() => run('update', { id: c.id, digest: c.digest })}>
+        <Form
+          label={tr('Jetzt aktualisieren')}
+          submit={() => run('update', { id: c.id, digest: c.digest })}
+        >
           <p className="notice">
             {c.self
-              ? 'Während des Selbstupdates ist DockOttr kurz nicht erreichbar. Deine Sitzung bleibt erhalten.'
+              ? tr(
+                  'Während des Selbstupdates ist DockOttr kurz nicht erreichbar. Deine Sitzung bleibt erhalten.',
+                )
               : running
-                ? 'Der Container wird kurz gestoppt und mit dem neuen Image gestartet.'
-                : 'Der Container bleibt nach dem Austausch gestoppt.'}{' '}
-            Stelle vorher sicher, dass deine Daten gesichert sind. Datenmigrationen lassen sich nicht
-            automatisch zurücksetzen.
+                ? tr('Der Container wird kurz gestoppt und mit dem neuen Image gestartet.')
+                : tr('Der Container bleibt nach dem Austausch gestoppt.')}{' '}
+            {tr(
+              'Stelle vorher sicher, dass deine Daten gesichert sind. Datenmigrationen lassen sich nicht automatisch zurücksetzen.',
+            )}
           </p>
         </Form>
       ) : (
@@ -578,7 +599,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
                 })
               }
             >
-              Regel ändern
+              {tr('Regel ändern')}
             </button>
           )}
           {allowed && (
@@ -587,7 +608,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
               disabled={unavailable}
               onClick={() => open({ kind: 'update', c })}
             >
-              Aktualisieren
+              {tr('Aktualisieren')}
             </button>
           )}
           {admin && (
@@ -599,7 +620,7 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
                 open(null)
               }}
             >
-              Prüfen
+              {tr('Prüfen')}
             </button>
           )}
         </footer>
@@ -613,18 +634,23 @@ export function UpdateAll({ targets }: { targets: Container[] }) {
   const stopped = targets.filter((c) => c.state !== 'running').length
   const ordered = targets.toSorted((a, b) => Number(!!a.self) - Number(!!b.self))
   return (
-    <Modal title="Alle aktualisieren?">
+    <Modal title={tr('Alle aktualisieren?')}>
       <Form
-        label="Alle aktualisieren"
+        label={tr('Alle aktualisieren')}
         submit={() => run('update-all', { targets: ordered.map(({ id, digest }) => ({ id, digest })) })}
       >
         <p>
           {targets.length === 1
-            ? 'Ein Update ist freigegeben.'
-            : targets.length + ' Updates sind freigegeben.'}{' '}
-          Die Liste enthält auch ausgeblendete Container.
+            ? tr('Ein Update ist freigegeben.')
+            : targets.length + ' ' + tr('Updates sind freigegeben.')}{' '}
+          {tr('Die Liste enthält auch ausgeblendete Container.')}
           {targets.length > 1 &&
-            ' Bis zu ' + Math.min(targets.length, parallelUpdates) + ' Updates laufen gleichzeitig.'}
+            ' ' +
+              tr('Bis zu') +
+              ' ' +
+              Math.min(targets.length, parallelUpdates) +
+              ' ' +
+              tr('Updates laufen gleichzeitig.')}
         </p>
         <ul className="batch-list">
           {ordered.map((c) => (
@@ -634,10 +660,10 @@ export function UpdateAll({ targets }: { targets: Container[] }) {
                 <strong>{c.name}</strong>
                 <small>
                   {c.self
-                    ? 'Selbstupdate zuletzt'
+                    ? tr('Selbstupdate zuletzt')
                     : c.state === 'running'
-                      ? 'Kurzer Neustart'
-                      : 'Bleibt gestoppt'}
+                      ? tr('Kurzer Neustart')
+                      : tr('Bleibt gestoppt')}
                 </small>
               </span>
             </li>
@@ -647,13 +673,14 @@ export function UpdateAll({ targets }: { targets: Container[] }) {
           {stopped > 0 && (
             <span>
               {stopped === 1
-                ? 'Ein Container bleibt gestoppt.'
-                : stopped + ' Container bleiben gestoppt.'}{' '}
+                ? tr('Ein Container bleibt gestoppt.')
+                : stopped + ' ' + tr('Container bleiben gestoppt.')}{' '}
             </span>
           )}
-          Sichere wichtige Daten vorher.
-          {stopped < targets.length && ' Laufende Dienste können kurz ausfallen.'}
-          {targets.some((c) => c.self) && ' Beim Selbstupdate ist DockOttr kurz nicht erreichbar.'}
+          {tr('Sichere wichtige Daten vorher.')}
+          {stopped < targets.length && ' ' + tr('Laufende Dienste können kurz ausfallen.')}
+          {targets.some((c) => c.self) &&
+            ' ' + tr('Beim Selbstupdate ist DockOttr kurz nicht erreichbar.')}
         </p>
       </Form>
     </Modal>

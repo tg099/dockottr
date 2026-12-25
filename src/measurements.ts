@@ -1,6 +1,7 @@
+import { tr, locale, language } from './language.ts'
 import { metrics, type Metric, type Stat, type Series } from '../shared.ts'
 export const number = (n: number, digits = 1) =>
-  n.toLocaleString('de-DE', { maximumFractionDigits: digits })
+  n.toLocaleString(locale, { maximumFractionDigits: digits })
 export function bytes(n: number) {
   const i = Math.min(5, Math.floor(Math.log(Math.max(1, Math.abs(n))) / Math.log(1024)))
   return number(n / 1024 ** i, 2) + ' ' + ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'][i]
@@ -17,11 +18,14 @@ export function duration(ms: number) {
   const minutes = Math.floor(ms / 60000),
     hours = Math.floor(minutes / 60)
   return hours >= 24
-    ? Math.floor(hours / 24) + ' T ' + (hours % 24) + ' Std.'
-    : (hours ? hours + ' Std. ' : '') + (minutes % 60) + ' Min.'
+    ? Math.floor(hours / 24) + ' ' + tr('T') + ' ' + (hours % 24) + ' ' + tr('Std.')
+    : (hours ? hours + ' ' + tr('Std.') + ' ' : '') +
+        (minutes % 60) +
+        ' ' +
+        (language === 'en' ? 'min' : 'Min.')
 }
-export const clock = (t: number) => new Date(t).toLocaleTimeString('de-DE')
-export const timestamp = (t: number) => new Date(t).toLocaleString('de-DE')
+export const clock = (t: number) => new Date(t).toLocaleTimeString(locale)
+export const timestamp = (t: number) => new Date(t).toLocaleString(locale)
 export type Point = { t: number; v: number; stat: Stat }
 export function points(s: Series | undefined, k: Metric): Point[] {
   return (

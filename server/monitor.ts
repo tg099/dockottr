@@ -1,5 +1,6 @@
 import { docker, blocked, pinned, isSelf, type Engine } from './docker.ts'
 import { checkInstall, installApp, inventory, recoverInstall, type AppInstall } from './apps.ts'
+import { scanDrives } from './drives.ts'
 import { log, set, get, settings, Problem } from './store.ts'
 import { notify, updateNotice, type Notice } from './notify.ts'
 import { update, journals, recover } from './update.ts'
@@ -217,6 +218,19 @@ export class Monitor {
     if (notice?.event === 'checkFailed')
       log('error', c.name + ' · ' + eventLabels.checkFailed + '. ' + result.detail, notice.event, c)
     return notice
+  }
+
+  async detectDrives() {
+    if (this.busy || this.offline)
+      throw new Problem('Docker ist gerade nicht verfügbar. Laufende Aufträge prüfen.', 409)
+    this.controlling = 'Suche Laufwerke'
+    delete this.store.drives
+    try {
+      this.store.drives = await scanDrives(this.api, await this.api.list())
+      return this.store.drives
+    } finally {
+      this.controlling = ''
+    }
   }
 
   requestApp(input: AppInstall, user: string) {

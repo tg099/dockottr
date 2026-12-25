@@ -1,3 +1,4 @@
+import { tr, language, useLanguage, msg } from './language.ts'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -27,7 +28,7 @@ import {
   Form,
   Logo,
   Modal,
-  Theme,
+  Preferences,
   Password,
   type Editor,
   useApp,
@@ -49,24 +50,26 @@ function Login({ setup, ready }: { setup: boolean; ready: () => Promise<void> })
     <main className="login">
       <article className="panel">
         <img className="mascot" src="/otter.webp" alt="DockOttr" />
-        <h1>{setup ? 'Willkommen bei DockOttr' : 'Schön, dich zu sehen!'}</h1>
-        <p>{setup ? 'Richte dein erstes Administratorkonto ein.' : 'Melde dich bei DockOttr an.'}</p>
+        <h1>{setup ? tr('Willkommen bei DockOttr') : tr('Schön, dich zu sehen!')}</h1>
+        <p>
+          {setup ? tr('Richte dein erstes Administratorkonto ein.') : tr('Melde dich bei DockOttr an.')}
+        </p>
         <Form
           submit={async (form) => {
             await api(setup ? 'setup' : 'login', form)
             await ready()
           }}
           cancel={false}
-          label={setup ? 'Konto einrichten' : 'Anmelden'}
+          label={setup ? tr('Konto einrichten') : tr('Anmelden')}
         >
           <label>
-            Benutzername
+            {tr('Benutzername')}
             <input name="name" minLength={2} maxLength={40} autoComplete="username" required />
           </label>
           <Password current={!setup} />
         </Form>
       </article>
-      <Theme />
+      <Preferences />
     </main>
   )
 }
@@ -88,21 +91,21 @@ function EditorView({ editor }: { editor: Editor }) {
       return <UserEditor user={editor.user} />
     case 'password':
       return (
-        <Modal title="Passwort ändern">
+        <Modal title={tr('Passwort ändern')}>
           <Form
             submit={(fields) =>
-              run('password', fields, 'Passwort geändert. Andere Sitzungen wurden abgemeldet.')
+              run('password', fields, tr('Passwort geändert. Andere Sitzungen wurden abgemeldet.'))
             }
           >
-            <Password current name="current" label="Aktuelles Passwort" />
-            <Password label="Neues Passwort" />
+            <Password current name="current" label={tr('Aktuelles Passwort')} />
+            <Password label={tr('Neues Passwort')} />
           </Form>
         </Modal>
       )
     case 'confirm':
       return (
         <Modal title={editor.title}>
-          <Form danger label={editor.label || 'Entfernen'} submit={editor.submit}>
+          <Form danger label={editor.label || tr('Entfernen')} submit={editor.submit}>
             <p>{editor.description}</p>
           </Form>
         </Modal>
@@ -204,15 +207,20 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
     return () => desktop.removeEventListener('change', close)
   }, [])
   useEffect(() => {
-    document.title = current[1] + ' · DockOttr'
-  }, [current])
+    document.title = tr(current[1]) + ' · DockOttr'
+    return () => {
+      document.title = 'DockOttr'
+    }
+  }, [current, language])
   async function run(path: string, body: unknown, success?: string) {
     const result = await api<{ accepted?: number; skipped?: number }>(path, body)
     if (path === 'update-all')
       tell({
         message:
-          (result.accepted === 1 ? '1 Update gestartet' : result.accepted + ' Updates angefordert') +
-          (result.skipped ? ' · ' + result.skipped + ' übersprungen' : ''),
+          (result.accepted === 1
+            ? tr('1 Update gestartet')
+            : result.accepted + ' ' + tr('Updates angefordert')) +
+          (result.skipped ? ' · ' + result.skipped + ' ' + tr('übersprungen') : ''),
       })
     else if (success) tell({ message: success })
     await refresh()
@@ -233,11 +241,12 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
     return (
       <main className="login">
         <Logo />
+        <Preferences />
         {error && (
           <>
-            <p>{error}</p>
+            <p>{msg(error)}</p>
             <button className="secondary" onClick={refresh}>
-              Erneut versuchen
+              {tr('Erneut versuchen')}
             </button>
           </>
         )}
@@ -255,7 +264,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
         {visible.map(([id, label, Icon]) => (
           <div key={id}>
             {(id === 'overview' || id === 'notifications') && (
-              <p>{id === 'overview' ? 'Docker' : 'Verwaltung'}</p>
+              <p>{id === 'overview' ? 'Docker' : tr('Verwaltung')}</p>
             )}
             <a
               href={'#' + id}
@@ -266,7 +275,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
               }}
             >
               <Icon />
-              {label}
+              {tr(label)}
               {id === 'overview' && available > 0 && <b>{available}</b>}
             </a>
           </div>
@@ -279,7 +288,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
           <i className={'dot ' + (data.offline || error ? 'off' : '')} />
           <small>{data.offline || error ? 'Offline' : 'Online'}</small>
         </div>
-        <Theme />
+        <Preferences />
         <div className="profile">
           {profile && (
             <div className="account panel">
@@ -291,11 +300,11 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
                 }}
               >
                 <KeyRound />
-                Passwort ändern
+                {tr('Passwort ändern')}
               </button>
               <button onClick={() => api('logout', {}).then(reset).catch(fail)}>
                 <LogOut />
-                Abmelden
+                {tr('Abmelden')}
               </button>
             </div>
           )}
@@ -303,7 +312,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
             <span className="avatar">{user.name[0].toUpperCase()}</span>
             <span className="grow">
               <strong>{user.name}</strong>
-              <small>{admin ? 'Administrator' : 'Lesezugriff'}</small>
+              <small>{admin ? 'Administrator' : tr('Lesezugriff')}</small>
             </span>
             <ChevronDown />
           </button>
@@ -316,17 +325,17 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
       <aside>{side}</aside>
       <div className="mobile top">
         <Logo />
-        <button className="mobile-user" aria-label="Konto und Menü" onClick={() => menu(true)}>
+        <button className="mobile-user" aria-label={tr('Konto und Menü')} onClick={() => menu(true)}>
           <i className={'dot ' + (data.offline || error ? 'off' : '')} />
           {user.name}
           <span className="avatar">{user.name[0].toUpperCase()}</span>
         </button>
       </div>
-      <nav className="dock mobile" aria-label="Hauptmenü">
+      <nav className="dock mobile" aria-label={tr('Hauptmenü')}>
         {shortcuts.map(([id, label, Icon]) => (
           <a href={'#' + id} key={id} aria-current={current[0] === id ? 'page' : undefined}>
             <Icon />
-            <span>{label}</span>
+            <span>{tr(label)}</span>
             {id === 'overview' && available > 0 && <b>{available}</b>}
           </a>
         ))}
@@ -336,11 +345,11 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
           aria-current={moreActive ? 'page' : undefined}
         >
           <Ellipsis />
-          <span>Mehr</span>
+          <span>{tr('Mehr')}</span>
         </button>
       </nav>
       <dialog
-        aria-label="Weitere Seiten und Konto"
+        aria-label={tr('Weitere Seiten und Konto')}
         className="more-menu"
         ref={nav}
         onCancel={() => menu(false)}
@@ -351,12 +360,12 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
         {drawer && (
           <div>
             <header>
-              <h2>Mehr</h2>
-              <button className="icon" onClick={() => menu(false)} aria-label="Menü schließen">
+              <h2>{tr('Mehr')}</h2>
+              <button className="icon" onClick={() => menu(false)} aria-label={tr('Menü schließen')}>
                 <X />
               </button>
             </header>
-            <nav aria-label="Weitere Seiten">
+            <nav aria-label={tr('Weitere Seiten')}>
               {visible.slice(4).map(([id, label, Icon]) => (
                 <a
                   href={'#' + id}
@@ -365,20 +374,20 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
                   aria-current={current[0] === id ? 'page' : undefined}
                 >
                   <Icon />
-                  {label}
+                  {tr(label)}
                 </a>
               ))}
             </nav>
-            <Theme />
+            <Preferences />
             <div className="inline">
               <span className="avatar">{user.name[0].toUpperCase()}</span>
               <strong className="grow">
                 {user.name}
-                <small>{admin ? 'Administrator' : 'Lesezugriff'}</small>
+                <small>{admin ? 'Administrator' : tr('Lesezugriff')}</small>
               </strong>
               <button
                 className="icon"
-                aria-label="Passwort ändern"
+                aria-label={tr('Passwort ändern')}
                 onClick={() => {
                   menu(false)
                   open({ kind: 'password' })
@@ -388,7 +397,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
               </button>
               <button
                 className="icon"
-                aria-label="Abmelden"
+                aria-label={tr('Abmelden')}
                 onClick={() => api('logout', {}).then(reset).catch(fail)}
               >
                 <LogOut />
@@ -402,13 +411,15 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
           {(error || data.offline) && !data.installing && (
             <div className="notice red companion">
               <Otter mood="sad" />
-              {error || 'Docker ist nicht erreichbar. Die Anzeige kann veraltet sein.'}
+              {msg(error) || tr('Docker ist nicht erreichbar. Die Anzeige kann veraltet sein.')}
             </div>
           )}
           {data.busy &&
             !data.installing &&
             current[0] !== 'overview' &&
-            !(current[0] === 'store' && data.store?.active) && <div className="notice">{data.busy}</div>}
+            !(current[0] === 'store' && data.store?.active) && (
+              <div className="notice">{msg(data.busy)}</div>
+            )}
           <View key={page} />
         </div>
       </main>
@@ -416,7 +427,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
       {data.installing && !tileVisible && (
         <div className="toast progress" role="status">
           <Otter mood="scooter" />
-          {error ? 'Verbindung wird wiederhergestellt …' : data.busy}
+          {error ? tr('Verbindung wird wiederhergestellt …') : msg(data.busy)}
         </div>
       )}
       {toast && (!data.installing || tileVisible) && (
@@ -430,7 +441,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
           ) : (
             <>
               <Otter mood={toast.error ? 'sad' : 'done'} />
-              {toast.message}
+              {toast.event || toast.error ? msg(toast.message) : toast.message}
             </>
           )}
           <X />
@@ -440,6 +451,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
   )
 }
 function App() {
+  useLanguage()
   const [session, set] = useState<Session>()
   const [failed, fail] = useState(false)
   const load = useCallback(async () => {
@@ -457,8 +469,9 @@ function App() {
     return (
       <main className="login">
         <Logo />
+        <Preferences />
         <button className="secondary" onClick={load}>
-          Verbindung erneut versuchen
+          {tr('Verbindung erneut versuchen')}
         </button>
       </main>
     )
@@ -467,9 +480,10 @@ function App() {
     return (
       <main className="login">
         <Logo />
-        <p>Öffne DockOttr für die erste Einrichtung in deinem Heimnetz.</p>
+        <Preferences />
+        <p>{tr('Öffne DockOttr für die erste Einrichtung in deinem Heimnetz.')}</p>
         <button className="secondary" onClick={load}>
-          Erneut versuchen
+          {tr('Erneut versuchen')}
         </button>
       </main>
     )

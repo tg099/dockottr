@@ -1,19 +1,24 @@
 # DockOttr
 
-<img src="public/otter.webp" width="116" alt="DockOttr mit türkisfarbener Mütze und blauem Container" align="right" />
+[Deutsch](README.de.md) · [Installation](#getting-started) · [Store](#store) · [Update rules](#update-rules) · [Unraid](#unraid-and-folderview2) · [License](#license)
 
-Mit DockOttr installierst du Nextcloud und Immich, überwachst Docker-Container, siehst Messwerte und Logs und prüfst auf verfügbare Image-Updates. Du bestimmst, welche Container automatisch aktualisiert werden dürfen.
+DockOttr is a self-hosted dashboard for one Docker host. See which containers are running, how much memory they use and which images have updates. You can install updates individually, schedule checks and get notified when a service fails. The built-in Store sets up Nextcloud and Immich with their databases and caches.
 
-## Erste Schritte
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/overview-dark.png">
+  <img alt="Update overview with seven example containers, two available updates and custom check intervals" src="docs/screenshots/en/overview-light.png">
+</picture>
 
-1. Starte das private Image `ghcr.io/tg099/dockottr:latest` auf einem Linux-Host mit AMD64 und Docker Engine API 1.47. Der Dienst lauscht intern auf HTTP-Port 8080. Binde den Docker-Socket und ein für UID 1000 beschreibbares Verzeichnis unter `/data` ein.
-2. Verbinde den Reverse Proxy mit demselben Docker-Netz und leite HTTPS an `http://dockottr:8080` weiter. In diesem Beispiel heißt der Container `dockottr`. Es ist kein Host-Port nötig.
-3. Lege beim ersten Aufruf ein Administratorkonto mit mindestens acht Zeichen im Passwort an. Der erste erfolgreiche Abschluss schließt die Registrierung. Weitere Konten mit Lesezugriff oder Administratorrechten legst du unter **Benutzer** an.
-4. Überprüfe den ersten Scan und konfiguriere unter **Prüfregeln** die gewünschten Ausnahmen. Unter **Benachrichtigungen** kannst du Discord, ntfy, Gotify und Telegram verbinden und jede Verbindung einzeln testen.
+## Getting started
 
-### Beispiel für Docker Compose
+The `ghcr.io/tg099/dockottr:latest` image targets Linux on AMD64. DockOttr uses Docker Engine API 1.47, serves HTTP on port 8080 inside the container and needs a persistent directory writable by UID 1000 at `/data`.
 
-Passe das Netz, die Gruppe des Sockets aus `stat -c %g /var/run/docker.sock`, den Proxy und das erlaubte IPv4-Netz vor dem Start an. Der Proxy muss `X-Real-IP` selbst aus der tatsächlichen Clientadresse setzen und fremde Werte überschreiben.
+> [!IMPORTANT]
+> Access to the [Docker socket](https://docs.docker.com/engine/security/) gives DockOttr administrative control over your host. Restrict access to people you trust. Without `SETUP_CIDR`, anyone who can reach the interface can create the first administrator account.
+
+### Docker Compose example
+
+This example assumes you already have a Docker network called `proxy` and an HTTPS reverse proxy. Save it as `compose.yaml`. Adjust the network name, `TRUSTED_PROXY` and the allowed IPv4 subnet. Configure the proxy to overwrite `X-Real-IP` with the actual client address.
 
 ```yaml
 services:
@@ -40,161 +45,241 @@ volumes:
   dockottr-data:
 ```
 
-Die optionale Einstellung `SETUP_CIDR` beschränkt ausschließlich die Ersteinrichtung. Ohne diese Einstellung darf jeder erreichbare Client das erste Konto anlegen. Mit `TRUSTED_PROXY` prüft DockOttr auch, ob die Anfrage vom eingestellten Proxy kommt. Verwende für private Installationen nach Möglichkeit auch eine dauerhafte Zugangsbeschränkung am Proxy. Behandle den [Docker-Socket](https://docs.docker.com/engine/security/) als administrativen Zugriff auf den Host.
+Run the following commands in the directory containing the Compose file. If the image requires authentication, sign in to [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) first.
 
-Für private GHCR-Images lässt sich ein einzelner Docker-Registry-Eintrag als schreibgeschützte JSON-Datei einbinden. Setze `GHCR_AUTH_FILE` auf den Dateipfad im Container. Die Datei enthält nur das Objekt aus `.auths["ghcr.io"]` mit dem Schlüssel `auth`. Nutze einen Zugang mit Leserechten und erneuere die Datei beim Tokenwechsel. Sichere die SQLite-Datenbank und die Datei vertraulich. Passwörter werden mit scrypt gehasht, Dienst-Tokens und Webhooks müssen für die Zustellung aus der Datenbank lesbar sein.
+```sh
+export DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
+docker compose up -d
+```
+
+1. Forward HTTPS traffic from your reverse proxy to `http://dockottr:8080`. This example needs no published host port.
+2. Open DockOttr from the allowed network. Choose a username and a password of at least eight characters. The first account becomes an administrator and registration closes.
+3. Add administrators or read-only accounts under **Users**. Review the first scan and adjust **Update rules**. Automatic installations are off by default.
+
+`SETUP_CIDR` restricts initial setup only. When configured together with `TRUSTED_PROXY`, DockOttr verifies that the request comes from the specified proxy. Use your proxy for ongoing network restrictions.
+
+### Language and appearance
+
+The default is **System**. DockOttr uses the first supported language in your browser's preference list and falls back to English. Choose **System**, **Deutsch** or **English** on the sign-in page, near the bottom of the sidebar or under **More** on mobile. Your browser saves this choice independently of the color scheme. Switching languages keeps the time zones of your existing schedules.
+
+### Private images and credentials
+
+To check private GHCR images, mount a read-only JSON file containing just the entry from `.auths["ghcr.io"]` with its `auth` key. Set `GHCR_AUTH_FILE` to its path inside the container. Use a read-only credential and replace the file when rotating it.
+
+Protect this file and backups of `/data`. DockOttr hashes user passwords with scrypt. Notification tokens and webhooks need to remain readable in the database for delivery.
 
 ## Store
 
-Öffne als Administrator **Store** oder auf dem Smartphone **Mehr → Store**. Wähle **Einrichten** und lege die Anmeldedaten für die App fest. Nextcloud benötigt einen Benutzernamen, Immich eine E-Mail-Adresse. Verwende ein eigenes Passwort für jede App.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/store-dark.png">
+  <img alt="Store with Nextcloud and Immich cards, documentation links and setup buttons" src="docs/screenshots/en/store-light.png">
+</picture>
 
-| App | Vorgeschlagener Port | Enthaltene Dienste |
+Sign in as an administrator and open **Store** or **More → Store** on mobile. Choose **Set up**. Nextcloud asks for an admin username and Immich asks for an email address. Use a different password for each app.
+
+| App | Suggested port | Services |
 | --- | --- | --- |
-| [Nextcloud](https://github.com/nextcloud/docker) | 8081 | Nextcloud 35 mit Apache, PostgreSQL 17 und Redis 8 |
-| [Immich](https://docs.immich.app/install/docker-compose/) | 2283 | Immich 4, Machine Learning, PostgreSQL 19 mit VectorChord und Valkey 9 |
+| [Nextcloud](https://github.com/nextcloud/docker) | 8081 | Nextcloud 35 with Apache, PostgreSQL 17 and Redis 8 |
+| [Immich](https://docs.immich.app/install/docker-compose/) | 2283 | Immich 4, Machine Learning, PostgreSQL 19 with VectorChord and Valkey 9 |
 
-1. Prüfe die **IP des Docker-Hosts**. Bei direktem Zugriff über eine private IPv4-Adresse übernimmt DockOttr sie. Hinter einem Proxy trägst du die LAN-Adresse des Docker-Hosts ein. Für einen lokalen Zugriff kannst du `127.0.0.1` wählen. Beachte bei [Docker vor Version 28 die Einschränkung für lokale Ports](https://docs.docker.com/engine/network/port-publishing/). DockOttr schlägt einen Port vor und überspringt bekannte TCP-Bindungen. Andere Prozesse können den Port ebenfalls belegen.
-2. Unter **Speicher und Dienste** siehst du die Speicherorte. Prüfe den freien Platz vor dem Start. [Immich benötigt mindestens 6 GB RAM und zwei CPU-Kerne](https://docs.immich.app/install/requirements/). Die Bildanalyse setzt auf AMD64 eine CPU mit x86-64-v2 voraus.
-3. Klicke **Installieren**. DockOttr lädt die festgelegten Images, erstellt ein eigenes Docker-Netz und prüft die Dienste. Das erste Admin-Konto entsteht vor der Freigabe des Webports. Du kannst den Tab schließen und den Fortschritt später im Store sehen. Währenddessen sind Prüfungen, Updates und die Containersteuerung gesperrt.
-4. Nach dem Start führt **Öffnen** zur App. Der Webport spricht HTTP. Nutze ihn nur in einem vertrauenswürdigen Netz und richte für externen Zugriff einen HTTPS-Reverse-Proxy ein. Ergänze bei Nextcloud dessen Hostnamen in den [vertrauenswürdigen Domains](https://docs.nextcloud.com/server/latest/admin_manual/installation/installation_wizard.html#trusted-domains). Datenbank, Cache und Bildanalyse haben keine veröffentlichten Ports.
+1. Check **Docker host IP**. DockOttr fills in the private IPv4 address when you connect directly. Behind a proxy, enter the Docker host's LAN address. Use `127.0.0.1` for local access and review the [localhost caveat on Docker versions before 28](https://docs.docker.com/engine/network/port-publishing/). DockOttr skips known TCP bindings when suggesting a port. Other processes may still occupy it.
+2. Check **Storage** and available space. Keep the defaults or choose **Detect drives**. [Immich needs at least 6 GB of RAM and two CPU cores](https://docs.immich.app/install/requirements/). Machine learning on AMD64 requires x86-64-v2 support.
+3. Choose **Install**. DockOttr pulls the images, creates a dedicated Docker network, checks the services and creates the admin account before publishing the web port. You can close the tab and return to check progress. Checks, updates and container controls pause during installation.
+4. Choose **Open** to launch the app. The web port serves HTTP. Use a trusted network and put an HTTPS reverse proxy in front of the app for external access. Add the public hostname to Nextcloud's [trusted domains](https://docs.nextcloud.com/server/latest/admin_manual/installation/installation_wizard.html#trusted-domains). The database, cache and machine learning service have no published ports.
 
-**Speicher und Sicherung**
+### Drives and storage
 
-Standardmäßig legt Docker benannte Volumes an. Erkennt DockOttr das Unraid-Label `net.unraid.docker.managed=dockerman`, liegen die App-Dateien unter `/mnt/user/docker/<App>/<Installations-ID>/`. Die folgenden optionalen Umgebungsvariablen von DockOttr beziehen sich auf absolute Pfade **auf dem Docker-Host**. DockOttr selbst braucht sie nicht als Mount.
+Choose a separate location for files or photos, application data including cache, and PostgreSQL. Each can use a new Docker volume or a folder on the host. This example uses Immich on Unraid with a local pool called `fast`.
 
-- `STORE_ROOT` legt den Basisordner für App-Konfiguration und Cache fest. Ein leerer Wert erzwingt Docker-Volumes.
-- `STORE_MEDIA_ROOT` bestimmt den Basisordner für Nextcloud-Dateien und die Immich-Bibliothek. Ohne Angabe gilt der gleiche Basisordner wie für die Konfiguration. Pro App und Installation entsteht ein neues Unterverzeichnis.
+| Data | Location | Optional subfolder |
+| --- | --- | --- |
+| Photos and videos | `/mnt/user` | `Photos` |
+| Cache and AI models | `/mnt/user/docker` | |
+| PostgreSQL | `/mnt/fast` | `Databases` |
 
-PostgreSQL erhält immer ein eigenes lokales Docker-Volume. Sichere die Datenbank zusammen mit den Dateien und der Konfiguration. Das zufällige Datenbankpasswort ist über Docker Inspect lesbar. Das Passwort für das erste Admin-Konto wird nur an kurzlebige Einrichtungscontainer übergeben und nicht in der DockOttr-Datenbank gespeichert.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/storage-dark.png">
+  <img alt="Immich setup with separate locations for photos, cache and PostgreSQL" src="docs/screenshots/en/storage-light.png">
+</picture>
 
-Der Store ist für Neuinstallationen ausgelegt. Er erkennt bekannte Images und belegte Namen. Bestehende Installationen behältst du unverändert. DockOttr verwendet die Docker-API direkt und erstellt keine Compose-Dateien. Die üblichen Prüfregeln gelten für jeden Container einzeln. Halte Immich-Server und Machine Learning auf dem gleichen Versionsstand.
+**Detect drives** finds mounted filesystems under `/mnt` on the Docker host and shows free space. DockOttr starts a temporary helper from its own image with no network or Docker socket. It mounts `/mnt` [recursively read-only](https://docs.docker.com/engine/storage/bind-mounts/#recursive-mounts), which requires Linux 5.12 or later. Choose **Rescan** to refresh the list. DockOttr does not partition or format disks.
 
-Fehler findest du im **Verlauf**. DockOttr entfernt bei einem Fehlschlag die neu angelegten Container und das zugehörige Netzwerk. Unterbrochene Installationen prüft es beim nächsten Start. Benannte Volumes und Verzeichnisse bleiben erhalten. Prüfe ihren Inhalt vor einer manuellen Bereinigung.
+Enter a subfolder relative to the selected drive, such as `Family/Photos`. For automatically detected locations, DockOttr checks the path before and after downloading images. Installation stops if the drive is missing or full, or if the path crosses a symbolic link or another mount point.
 
-## Container und Live-Logs
+For folders, DockOttr appends the app name, a new installation ID and the service directory. In the example above, photos go to `/mnt/user/Photos/immich/<id>/library`. The preview uses `…` for the pending ID. After installation, expand **Storage** on the Store card for exact paths and volume names. Existing libraries are never imported or moved.
 
-Unter **Container** siehst du den aktuellen Zustand, die Laufzeit und den letzten Docker-Healthcheck. Die Liste lässt sich nach Status, Unraid-Ordner, Name oder Ressourcenverbrauch filtern und sortieren. Das Diagrammsymbol öffnet die Statistik des Containers. Die gleichen Verknüpfungen findest du in den Containerdetails der Updateübersicht.
+PostgreSQL defaults to a dedicated Docker volume. You can also choose a detected local drive formatted with ext4, XFS, Btrfs or ZFS. Unraid user shares such as `/mnt/user` and network shares are excluded from the database choices.
 
-- Administratoren können nach Bestätigung starten, stoppen, neu starten, pausieren und fortsetzen. DockOttr prüft vor der Aktion die ID, den Namen und den Zustand erneut und protokolliert die Aktion mit Benutzername. Während Prüfungen, Updates und Wiederherstellungen ist die Steuerung gesperrt. DockOttr selbst, seine Helfer und Swarm-Dienste sind ausgenommen. Container mit AutoRemove dürfen nicht gestoppt oder neu gestartet werden.
-- Unter **Live-Logs** lesen Administratoren jede Sekunde die letzten 20 bis 1.000 Zeilen direkt von Docker. Wähle den Ausgabekanal, suche nach Text oder halte die Anzeige an. TTY-Container haben einen gemeinsamen Ausgabekanal. Pro Abruf sind 2 MiB möglich. Bei sehr hoher Ausgaberate können zwischen zwei Abrufen Zeilen fehlen. Der Log-Treiber muss das Lesen unterstützen. DockOttr archiviert die Ausgaben nicht. Logs können Zugangsdaten enthalten.
-- Unter **Benachrichtigungen** lassen sich Störungen und die Rückkehr zum gesunden Zustand separat auswählen. DockOttr erkennt fehlgeschlagene Healthchecks, Neustartschleifen, tote Container und Abbrüche mit Fehlercode oder Speichermangel. Eine bestehende Störung wird pro laufender Überwachung und Container-ID einmal gemeldet. Die Überwachung greift nicht selbstständig in den Containerbetrieb ein.
-- **Netzwerke** zeigt verbundene Container, IPv4 und IPv6, Treiber und Subnetze. Der Reiter **Ports** unterscheidet veröffentlichte Portbindungen nach Host-IP und Protokoll von internen Ports. Die Angaben kommen aus der Docker-API. Ob ein Dienst tatsächlich erreichbar ist, prüft diese Ansicht nicht.
+### Defaults and advanced settings
 
-Auf Mobilgeräten erreichst du Übersicht, Container, Statistik und Netzwerke über die untere Leiste. **Mehr** enthält die übrigen Seiten, das Farbschema und dein Konto. Benutzer mit Lesezugriff können Statistiken und Netzwerke einsehen.
+Docker creates named volumes by default. When DockOttr detects the Unraid label `net.unraid.docker.managed=dockerman`, files and app data default to `/mnt/user/docker`. These optional environment variables refer to absolute paths on the **Docker host**. DockOttr itself needs no mount for these paths.
 
-## Messhistorie
-
-DockOttr misst im Hintergrund auch bei geschlossenem Browser. Standardmäßig beginnt jede Sekunde ein Durchlauf. Mit `METRICS_SECONDS` kannst du den Abstand zwischen 1 und 60 Sekunden einstellen. Maximal zwölf Container werden parallel abgefragt. Langsame Antworten verlängern das Intervall. Auf großen Hosts können die Abfragen die Docker-Engine zusätzlich belasten. Überwache den freien Speicher im Datenverzeichnis.
-
-Unter **Statistik** wählst du einen Container, die Summe verfügbarer Containerwerte oder ein Gerät. Mit der zweiten Auswahl vergleichst du zwei Zeitreihen. **Zeitpunkt auswählen** legt das Ende des Zeitraums fest. Die Pfeile blättern um einen Zeitraum vor und zurück. Mit **Live** kehrst du zur aktuellen Ansicht zurück. Wähle für sekundengenaue Details einen Fünf-Minuten-Ausschnitt der letzten 24 Stunden. Im Diagramm kannst du Messwerte per Maus, Berührung und Pfeiltasten untersuchen.
-
-| Alter | Kleinste gespeicherte Zeitspanne |
+| Setting | Purpose |
 | --- | --- |
-| bis 24 Stunden | 1 Sekunde |
-| bis 7 Tage | 10 Sekunden |
-| bis 30 Tage | 1 Minute |
-| bis 365 Tage | 15 Minuten |
-| bis 730 Tage | 1 Stunde |
+| `STORE_ROOT` | Default directory for configuration and cache. An empty value selects Docker volumes. |
+| `STORE_MEDIA_ROOT` | Default directory for Nextcloud files and the Immich library. Defaults to `STORE_ROOT`. |
+| `STORE_DRIVES` | Additional approved base folders separated by colons, e.g. `/srv/photos:/srv/appdata`. These work without drive detection. |
 
-Ein separater Worker schreibt die Messungen komprimiert nach `/data/metrics.db` und entfernt alte Blöcke stündlich. Das Archiv verwendet SQLite im WAL-Modus. Sichere es mit einer konsistenten SQLite-Sicherung oder bei gestopptem Container. DockOttr speichert die laufende Minute beim Minutenwechsel und beim regulären Herunterfahren. Bei einem harten Abbruch kann die letzte Minute fehlen. Das Löschen des Ereignisverlaufs lässt die Messhistorie bestehen.
+Only approve trusted folders and verify the underlying drives are mounted before installing. Docker can create missing directories on the underlying filesystem for manually configured paths.
 
-Die Historie folgt dem **Containernamen**, auch über Image-Updates hinweg. Ein später unter demselben Namen angelegter Dienst führt diese Reihe fort. Differenzen kumulativer Zähler werden nur für dieselbe Container-ID gebildet. Bei fehlenden Werten, erkannten Neustarts und großen Messlücken beginnt die Berechnung neu. Summen berücksichtigen nur beobachtete Differenzen. Für längere Ansichten fasst DockOttr Daten zu rund 800 Abschnitten zusammen. Anzahl, Summe, Minimum, Maximum und der Zeitpunkt der Spitze bleiben gespeichert. Die Grenzen können auf das jeweilige Speicherraster fallen.
+**Advanced settings** lets you change the services' time zone (`TZ`) and restart policy. Defaults are the image's time zone and `unless-stopped`. CPU cores (in increments of 0.25) and RAM (from 512 MiB) limit only the web service. Leave both blank for no limits. The minimum accepted values are not sizing recommendations.
 
-### Messwerte und Auswertung
+### Backups
 
-- **CPU und Arbeitsspeicher** zeigen die Auslastung je Kern (100 %), Gesamtverbrauch und aktiven RAM abzüglich inaktivem Dateicache, sofern gemeldet. Anonymer Speicher, Cache, Shared Memory und Swap hängen von den verfügbaren Docker-Feldern ab. Einzelwerte können sich überschneiden.
-- **Netzwerk** zeigt Empfang, Versand, Pakete, Fehler und verworfene Pakete der gemeldeten Schnittstellen. Bei Host- oder geteilten Netzwerkstacks ist eine Zuordnung nicht immer möglich. Summen enthalten auch Verkehr zwischen Containern.
-- **Speicherentwicklung** erfasst die beschreibbare Containerschicht alle 15 Minuten. Volumes und Bind-Mounts sind ausgenommen. Lese- und Schreibraten stammen aus den Block-I/O-Zählern. Die Latenz je Container setzt Servicezeit und abgeschlossene Vorgänge in der Docker-API voraus. **Hardware** zeigt separat die mittlere Lese- und Schreibdauer je Linux-Gerät aus [diskstats](https://docs.kernel.org/admin-guide/iostats.html). Über `DISKSTATS_FILE` kannst du einen alternativen schreibgeschützt eingebundenen Pfad wählen.
-- **Laufzeit und Starts** zeigt den Anteil laufender Zustände an den erfassten Stichproben. Pausen zählen als inaktiv. Unbeobachtete Zeiten werden ausgelassen. Die Startdauer reicht vom Docker-Start bis zum ersten erkennbaren erfolgreichen Healthcheck. Ohne Healthcheck bleibt sie offen. Bis zu 100 Starts im gewählten Zeitraum fließen in den Mittelwert ein.
-- **Heatmap** ordnet die stündlichen Mittelwerte der letzten 7 bis 30 Tage vor dem gewählten Endzeitpunkt nach Wochentag und lokaler Uhrzeit. **Analyse** zeigt Lastspitzen, hohe Ausreißer auf Basis von Median und absoluter Medianabweichung sowie die Pearson-Korrelation zeitgleicher Werte. Korrelationen setzen mindestens zehn schwankende Wertepaare voraus.
-- **Prognosen** extrapolieren einen linearen Trend ab 20 Abschnitten über 30 Minuten um ein Viertel der beobachteten Dauer, höchstens einen Tag. Schwache Trends werden ausgeblendet. Ein möglicher Speicherverlust wird bei rund einer Stunde stetigen RAM-Wachstums mit R² über 0,85, mehr als 15 % und mehr als 32 MiB Zunahme markiert. Große Lücken, beobachtete Ausfälle oder erkannte Starts unterbrechen die Auswertung. **Ressourcenempfehlungen** nutzen das 95. Perzentil der Intervallmittel mit 25 % Reserve und berücksichtigen bei RAM zusätzlich die Spitze mit 10 % Reserve. Die Berechnungen sind Hinweise für den gewählten Zeitraum. Sie ändern keine Limits.
+Back up the database together with the app files and configuration. Anyone with Docker Inspect access can see the generated database password. Only temporary setup containers receive the initial admin password. DockOttr does not save it in its database.
 
-### Optionales GPU-Monitoring
+The Store is for new installations. It detects known images and occupied names and leaves existing installations alone. DockOttr uses the Docker API directly without generating Compose files. Each service follows its own update rules. Keep the Immich server and machine learning service on matching versions.
 
-Der [GPU-Exporter](deploy/unraid/gpu.py) benötigt Python 3 auf dem Linux-Host. Er liest NVIDIA-Karten über `nvidia-smi` und unterstützte DRM-Geräte mit `gpu_busy_percent` über sysfs. Die Zuordnung zu einzelnen Containern ist für NVIDIA möglich, wenn `pmon` die Prozessdaten liefert und die Docker-ID in der cgroup des Prozesses lesbar ist. Die Auslastung pro Container ist eine Schätzung aus den gemeldeten Prozessen.
+If an installation fails, check **History**. DockOttr attempts to remove the containers and network it just created. It checks interrupted installations on startup. Named volumes and directories are retained. Review their contents before removing them.
 
-1. Lege das Skript auf dem Host ab. Starte es zum Beispiel als Hintergrunddienst über Unraid User Scripts beim Array-Start. Verwende ein eigenes, vom Host verwaltetes Ausgabeverzeichnis außerhalb von `/data`.
+## Containers and live logs
+
+**Containers** shows status, uptime and Docker health checks. Filter by state, name or Unraid folder, or rank containers by a resource. Select the chart icon to open a container's statistics. The update overview also links to individual containers, logs and statistics.
+
+- Administrators can start, stop, restart, pause or resume a container after confirmation. DockOttr checks the ID, name and state again, then records the action with the username. Controls are unavailable during checks, updates and recovery. DockOttr itself, its helpers and Swarm services are excluded. Containers with AutoRemove cannot be stopped or restarted here.
+- **Live logs** polls Docker every second for the last 20 to 1,000 lines. Administrators can choose a stream, search text or pause the display. TTY output uses one stream. Each request is limited to 2 MiB. High output rates may leave gaps. The log driver must support reading. DockOttr does not archive logs. They may contain credentials.
+- **Notifications** can report failed health checks, restart loops, dead containers, nonzero exits, out-of-memory exits and recovery. For each container ID, an ongoing problem triggers one alert during continuous monitoring. These alerts do not trigger recovery actions.
+- **Networks** lists members, IPv4 and IPv6 addresses, drivers and subnets. **Ports** separates internal ports from published host bindings by IP and protocol. The information comes from Docker. DockOttr does not probe the services.
+
+On mobile, the bottom bar opens Overview, Containers, Statistics and Networks. **More** contains the other pages, language, color scheme and account controls. Read-only users can view metrics, networks and history.
+
+## Metrics history
+
+DockOttr keeps collecting samples while your browser is closed. A cycle starts every second by default. Set `METRICS_SECONDS` to a value from 1 to 60 to adjust it. At most twelve containers are polled concurrently. Slow responses can extend a cycle. On larger hosts, watch Docker Engine load and free space under `/data`.
+
+In **Statistics**, choose one container, the sum of available readings or a device. Select a second source for comparison. **Select time** sets the end of the range. Use the arrows to move by one range and **Live** to return to the present. For one-second detail, select a five-minute window within the last day. Inspect the chart using the pointer, touch or arrow keys.
+
+| Sample age | Finest stored resolution |
+| --- | --- |
+| Up to 24 hours | 1 second |
+| Up to 7 days | 10 seconds |
+| Up to 30 days | 1 minute |
+| Up to 365 days | 15 minutes |
+| Up to 730 days | 1 hour |
+
+A worker writes compressed samples to `/data/metrics.db` and removes expired blocks hourly. The database uses SQLite WAL mode. Use a consistent SQLite backup or stop the container before copying it. The current minute is saved on rollover and clean shutdown. An abrupt shutdown may lose the last minute. Clearing event history preserves metrics.
+
+History follows the **container name** across updates, including later reuse of the name. Counter differences are calculated only for the same container ID. Missing readings, detected restarts and large gaps reset the baseline. Totals include observed differences only. Longer views group data into about 800 intervals, retaining the count, sum, minimum, maximum and peak time. Window boundaries may align with storage intervals.
+
+### Reading the charts
+
+- **CPU and memory** report 100% CPU per core, total memory and active RAM after subtracting inactive file cache where available. Anonymous memory, cache, shared memory and swap depend on Docker's fields and can overlap.
+- **Network quality** includes bytes, packets, errors and drops on reported interfaces. Host and shared networking can make attribution impossible. Totals include traffic between containers.
+- **Storage trends** samples the writable layer every 15 minutes, excluding volumes and bind mounts. Read and write rates use block I/O counters. Per-container latency needs service time and completed operations. **Hardware** shows separate device averages from Linux [diskstats](https://docs.kernel.org/admin-guide/iostats.html). Set `DISKSTATS_FILE` to use an alternative read-only mount.
+- **Uptime and starts** counts running states among observed samples. Pauses count as inactive and unobserved periods are excluded. Startup time runs from Docker start to the first observed successful health check. Without a health check the value stays empty. The average includes up to 100 starts.
+- **Heatmap** groups hourly averages from the preceding 7 to 30 days by weekday and local time. **Analysis** shows peaks, high outliers based on the median and median absolute deviation, and Pearson correlation for at least ten paired, varying samples.
+- **Forecasts** use a linear trend from at least 20 intervals over 30 minutes. The horizon is one quarter of the observed period, capped at a day. Weak trends are hidden. The leak indicator looks for roughly an hour of sustained RAM growth with R² above 0.85 and increases exceeding both 15% and 32 MiB. Large gaps, observed downtime or starts interrupt the analysis.
+- **Resource recommendations** use the 95th percentile of interval averages plus 25%. The RAM recommendation also accounts for the peak plus 10%. These estimates do not change resource limits.
+
+### Optional GPU monitoring
+
+The included [GPU exporter](deploy/unraid/gpu.py) needs Python 3 on the Linux host. It reads NVIDIA devices through `nvidia-smi` and supported DRM devices through `gpu_busy_percent` in sysfs. NVIDIA usage by container is an estimate based on process data from `pmon` and the Docker ID in the process cgroup.
+
+1. Save the script on the host. For example, start it at array startup through Unraid User Scripts, writing to a dedicated host directory outside `/data`.
 
    ```sh
    python3 /boot/config/plugins/dockottr/gpu.py /mnt/user/docker/dockottr/gpu --loop
    ```
 
-2. Binde den Ausgabeordner schreibgeschützt in DockOttr ein. Der Exporter ersetzt die Datei atomar, binde deshalb den gesamten Ordner ein.
+2. Mount the output directory read-only. The exporter replaces its file atomically, so mount the whole directory.
 
    ```yaml
    - /mnt/user/docker/dockottr/gpu:/run/dockottr:ro
    ```
 
-3. Öffne **Statistik → Hardware**. Wähle ein Gerät für Auslastung, VRAM und Temperatur. Ohne unterstützte Messquelle erscheint ein Strich. DockOttr verwirft Berichte, die älter als 30 Sekunden sind. `GPU_FILE` kann einen abweichenden Dateipfad im Container festlegen.
+3. Open **Statistics → Hardware** and select a device for usage, VRAM and temperature. Missing readings appear as a dash. Reports older than 30 seconds are ignored. Set `GPU_FILE` for a different file path inside the container.
 
-## Container-Symbole
+## Container icons
 
-Für die Originalbilder aus Unraid binde den lokalen Icon-Cache schreibgeschützt ein. In Compose ergänzt du unter `volumes` diesen Eintrag.
+To use Unraid's local icon cache, add this read-only mount under `volumes` in Compose.
 
 ```yaml
       - /var/lib/docker/unraid/images:/run/unraid-icons:ro
 ```
 
-DockOttr sucht dort nach `<Containername>-icon.png`. Mit `UNRAID_ICONS_DIR` kannst du einen anderen Pfad im Container wählen. Fehlt das Bild, kannst du ein eigenes PNG unter `/data/icons/<Containername>.png` hinterlegen. Änderungen erkennt DockOttr beim nächsten Einlesen der Container. Ohne passende Datei oder bei Ladefehlern erscheint ein mitgeliefertes Symbol.
+DockOttr looks for `<container-name>-icon.png`. Override the directory with `UNRAID_ICONS_DIR`. If an icon is missing, put your own file at `/data/icons/<container-name>.png`. DockOttr picks up changes when it next reads the containers and falls back to a built-in icon if needed.
 
-Die Bilder sind nur nach der Anmeldung abrufbar. Unterstützt werden PNG, JPEG und WebP bis 2 MiB pro Datei. DockOttr ermittelt das Format anhand des Dateiinhalts, da Unraid auch andere Formate mit der Endung `.png` speichert. Externe URLs aus Docker-Labels werden nicht aufgerufen.
+Icons require sign-in. PNG, JPEG and WebP files up to 2 MiB are recognized by content because Unraid sometimes saves other formats with a `.png` extension. DockOttr does not fetch external URLs from Docker labels.
 
-## Unraid und FolderView2
+## Unraid and FolderView2
 
-Unter **Prüfregeln → Unraid-Ordner** zeigt DockOttr die Ordner und ihre aktuellen Mitglieder an. Über **+ Regel** wählst du ein Prüfintervall, erlaubst automatische Updates oder sperrst Updates für den Ordner. Auch in der Übersicht kannst du nach einem Ordner filtern und seine Regel öffnen. Der globale Knopf **Alle aktualisieren** umfasst weiterhin alle freigegebenen Container.
+**Update rules → Unraid folders** lists folders and members. Choose **+ Rule** to set an interval, enable automatic updates or block updates for that folder. You can also filter the overview by folder and open its rule there. **Update all** still includes all eligible containers.
 
-Die Zuordnung berücksichtigt die in FolderView2 ausgewählten Container, den regulären Ausdruck für Containernamen und das Docker-Label `folder.view2`. Bei Überschneidungen zählt der erste Ordner in der Unraid-Reihenfolge. Regeln referenzieren die Ordner-ID. Sie bleiben beim Umbenennen erhalten und gelten auch für neue Mitglieder. Gelöschte Ordner hinterlassen eine inaktive Regel. Ein gleichnamiger neuer Ordner übernimmt diese Regel nicht.
+Membership comes from FolderView2 selections, name patterns and the `folder.view2` label. The first folder in Unraid order wins. Rules track folder IDs, survive renames and apply to new members. Deleting a folder leaves its rule inactive. A new folder with the same name does not inherit it.
 
-### Optionalen Export auf Unraid einrichten
+### Optional Unraid export
 
-Der mitgelieferte [Exporter](deploy/unraid/folderview2.php) liest die Zuordnung aus `/boot/config/plugins/folder.view2/docker.json` und, soweit vorhanden, die Reihenfolge aus `dockerMan/userprefs.cfg`. Er schreibt nur ID, Name, Namensmuster und die expliziten Zuordnungen nach `/data/folderview2.json`. Der Container braucht dafür keinen Zugriff auf den Boot-Stick. Die Konfiguration in FolderView2 bleibt unverändert.
+The [exporter](deploy/unraid/folderview2.php) reads `/boot/config/plugins/folder.view2/docker.json` and, when available, ordering from `dockerMan/userprefs.cfg`. It writes only IDs, names, patterns and explicit memberships to `/data/folderview2.json`. This keeps the boot drive outside the container and leaves FolderView2 unchanged.
 
-1. Kopiere das PHP-Skript nach `/boot/config/plugins/dockottr/folderview2.php`. Das folgende Beispiel setzt ein nur für root beschreibbares Basisverzeichnis `/mnt/user/docker/dockottr` voraus. Dessen Unterverzeichnis `data` ist in DockOttr unter `/data` eingebunden. Passe den Basisordner an deine Installation an.
-2. Speichere die folgende Zeile in `/boot/config/plugins/dynamix/dockottr-folderview2.cron` und führe `update_cron` auf Unraid aus.
+1. Copy the PHP script to `/boot/config/plugins/dockottr/folderview2.php`. This example assumes a root-writable-only base directory at `/mnt/user/docker/dockottr` with its `data` subdirectory mounted at `/data`. Adjust the base path for your setup.
+2. Save the following line in `/boot/config/plugins/dynamix/dockottr-folderview2.cron` and run `update_cron` on Unraid.
 
 ```cron
 * * * * * /usr/bin/php /boot/config/plugins/dockottr/folderview2.php /mnt/user/docker/dockottr
 ```
 
-Der Export erscheint nach spätestens einer Minute. Fehlt er, ist er ungültig oder älter als drei Minuten, zeigt DockOttr bei eingerichteten Ordnerregeln eine Warnung und pausiert Installationen ohne vorrangige Container- oder Gruppenregel. Die Prüfung bleibt möglich. Bei der Deinstallation zuerst die Ordnerregeln entfernen, dann die Cron-Datei löschen, `update_cron` ausführen und die Exportdatei entfernen.
+The export should appear within a minute. If folder rules exist and the export is missing, invalid or more than three minutes old, DockOttr warns you and pauses installations without a higher-priority container or group rule. Checks remain available. To uninstall, remove the folder rules first, delete the cron file, run `update_cron` and remove the export.
 
-Falls die Originaldatei bereits für UID 1000 lesbar ist, kann `FOLDERVIEW_FILE` direkt auf eine schreibgeschützt eingebundene Datei verweisen. Dann gilt die Reihenfolge in der Datei und die Zeitprüfung für den minütlichen Export entfällt.
+If UID 1000 can already read the original file, point `FOLDERVIEW_FILE` to a read-only mount of it. DockOttr then uses the order in that file and skips the freshness check for the scheduled export.
 
-## Regeln und Updates
+## Update rules
 
-Unter **Prüfregeln** kannst du das **Standardintervall** über den Stift bearbeiten. Wähle zum Beispiel **Täglich**, trage **16:00** ein, schalte **Automatisch aktualisieren** ein und speichere. Das gilt für alle aktuellen und künftigen Container ohne passendere Regel. Für einzelne Container, Gruppen, Unraid-Ordner und Namensregeln kannst du Intervall, Uhrzeit und Automatik jeweils unabhängig einstellen. Mit **Nur prüfen** kannst du einen Container von der Automatik ausnehmen.
+Open **Update rules** and edit the **Default interval** with the pencil icon. For example, choose **Daily**, enter **16:00**, enable **Update automatically** and save. This applies to current and future containers without a more specific rule. Create individual, group, folder or name rules to override the default. Choose **Check only** to opt a container out of automatic installation.
 
-- Standardmäßig läuft alle sechs Stunden eine Prüfung. Kurze Intervalle von 1, 5 und 10 Minuten kannst du direkt auswählen. Unter **Benutzerdefiniert** sind 1 bis 43.200 Minuten möglich. Häufige Prüfungen können das Anfragelimit der Registry erreichen. **Nur manuell** setzt die geplanten Prüfungen aus. Der Scheduler prüft alle 30 Sekunden, was fällig ist.
-- Ohne Uhrzeit zählt das Intervall ab der letzten Prüfung. Mit Uhrzeit beginnt die erste Prüfung zur nächsten gewählten Uhrzeit. **Alle 6 Std.** ab **16:00** ergibt 16:00, 22:00, 04:00 und 10:00 Uhr. Für Intervalle über einem Tag kannst du zusätzlich das Startdatum wählen. Die Containerdetails zeigen den nächsten Termin. Eine manuelle Prüfung verschiebt feste Termine nicht.
-- DockOttr speichert die Zeitzone des Browsers mit der Uhrzeit. Beim Wechsel zur Sommerzeit entfallende Uhrzeiten werden übersprungen, beim Wechsel zur Winterzeit doppelte Uhrzeiten nur einmal ausgeführt. Laufende Aufgaben können den Start verzögern. Nach einem Neustart holt DockOttr verpasste feste Termine aus früheren Minuten nicht nach.
-- Die Reihenfolge ist **einzelner Container → eigene Gruppe → Unraid-Ordner → Namensregel → Standard**. Innerhalb einer Kategorie zählt der erste Treffer. Die Regel gilt als Ganzes. Namensregeln suchen ohne Beachtung von Groß- und Kleinschreibung. Container und Mitglieder eigener Gruppen sind an den Namen gebunden.
-- **Auto-Updates nur für laufende Container** ist standardmäßig aktiv. Diese Einstellung und die entsprechende Option je Regel betreffen ausschließlich die Automatik. Gestoppte Container lassen sich einzeln und gemeinsam manuell aktualisieren und bleiben gestoppt. **Updates deaktivieren** sperrt weiterhin jede Installation für den betroffenen Container.
-- **Alle aktualisieren** zeigt vor dem Start alle verfügbaren, freigegebenen Updates unabhängig von den Ansichtsfiltern. Bereits laufende oder vorgemerkte Updates werden übersprungen. Bis zu drei verschiedene Container können gleichzeitig aktualisiert werden. Weitere Aufträge warten, bis Platz frei ist. DockOttr aktualisiert sich zuletzt und alleine. Pro Container wird ein eigener Wiederherstellungseintrag geführt.
-- **Jetzt prüfen** vergleicht den lokalen Registry-Digest mit dem des konfigurierten Tags. Ein geänderter Digest bedeutet einen anderen Build. DockOttr wechselt dabei keine Versionstags. Images mit festem Digest werden als fixiert angezeigt.
-- Automatische Installationen sind standardmäßig aus. Nur geplante Prüfungen mit explizit aktivierter Automatik lösen sie aus. Bei einem Fehler wird derselbe Digest bis zum manuellen Eingriff oder einem neuen Image von weiteren automatischen Versuchen ausgenommen.
-- DockOttr lädt das Image, kontrolliert den Digest und prüft vor dem Austausch erneut die Regeln. Ein laufender Container wird gestoppt und umbenannt. Der Ersatz übernimmt die Konfiguration, Mounts und Netzwerke, soweit über Docker Inspect rekonstruierbar. Der neue Container muss den Healthcheck bestehen oder ohne Healthcheck rund zehn Sekunden laufen. Dann wird der alte Container entfernt. Bei Fehlern versucht DockOttr, ihn wiederherzustellen. Ein zuvor gestoppter Container bleibt gestoppt und erhält keine Startprüfung.
-- Änderungen in der beschreibbaren Schicht des alten Containers gehen beim erfolgreichen Austausch verloren. Sichere wichtige Daten in Volumes oder Bind-Mounts. Eine Wiederherstellung des alten Containers kann Migrationen in Datenbanken oder Volumes nicht rückgängig machen. Prüfe bei kritischen Diensten Kompatibilität und Backups vor jedem Wechsel.
-- Für ein Selbstupdate lädt DockOttr zuerst das neue Image. Ein temporärer Helfer aus der laufenden Version übernimmt dann den Austausch, wartet auf den Healthcheck und entfernt sich selbst. Währenddessen ist die Weboberfläche kurz nicht erreichbar. Für automatische Selbstupdates muss die Containerregel von DockOttr selbst die Automatik erlauben. Gruppen und Namensregeln reichen dafür nicht aus.
-- Andere Compose- und Swarm-Dienste sowie Container mit geteiltem Netzwerkstack werden extern aktualisiert. Auch für spezielle Konfigurationen wie AutoRemove und VolumesFrom bricht DockOttr den Austausch ab.
+- Checks run every six hours by default. Choose a preset or set a **Custom** interval of 1 to 43,200 minutes. Frequent checks may hit registry rate limits. **Manual only** disables scheduled checks. The scheduler checks for due tasks every 30 seconds.
+- Without a fixed time, the interval starts after the last check. With a time, the next matching slot starts the schedule. For example, every six hours from 16:00 runs at 16:00, 22:00, 04:00 and 10:00. Intervals longer than a day can have a start date. Container details show the next check. Manual checks leave fixed schedules unchanged.
+- DockOttr saves your browser's time zone with the schedule. It skips nonexistent times during the spring clock change and runs repeated times once in autumn. Active jobs may delay a check. On restart, missed fixed slots from earlier minutes are skipped.
+- Priority is **individual container → custom group → Unraid folder → name rule → default**. The first match within a category wins. The whole rule applies. Name matching ignores case. Individual rules and custom group members follow container names.
+- **Only auto-update running containers** is on by default. This switch and its per-rule counterpart apply to automatic updates. Manually updating a stopped container leaves it stopped. **Disable updates** blocks all installations for that container.
 
-## Benachrichtigungen
+### Installing updates
 
-Wähle beim Verbinden oder später über den Stift unter **Benachrichtigungen** aus, welche Ereignisse du je Verbindung erhalten möchtest. Neue Updates und Prüffehler lassen sich einzeln wählen. Für automatische und manuelle Updates gibt es jeweils getrennte Schalter für Erfolg und Fehler. Selbstupdates zählen je nach Auslöser zu einer dieser beiden Gruppen.
+**Check now** compares local registry digests with the configured tag. A different digest indicates a different build. DockOttr keeps the tag and marks images pinned by digest as pinned.
 
-Bestehende Verbindungen erhalten zunächst weiterhin alle Meldungen. Bei Sammelmeldungen berücksichtigt DockOttr die Auswahl jeder Verbindung. Ohne ausgewählte Ereignisse kannst du weiterhin über den Papierflieger eine Testnachricht senden. Gespeicherte Zugangsdaten bleiben beim Ändern der Auswahl erhalten.
+**Update all** previews all eligible updates, including containers hidden by filters. It skips running and queued jobs. Up to three containers can update concurrently, each with a separate recovery record. DockOttr updates itself last, on its own.
 
-Die Meldungen zeigen Anlass, Containername und Image. Bei Fehlern steht der Grund direkt darunter. DockOttr fasst die Ergebnisse einer Prüfung je Verbindung zusammen und zeigt Fehler zuerst. Bei langen Listen findest du die übrigen Meldungen im Verlauf. Die Container-Icons bleiben lokal.
+Only scheduled checks with automatic installation explicitly enabled can trigger automatic updates. If an update fails, DockOttr suppresses further automatic attempts for the same digest until manual intervention or a new image.
 
-## Verlauf
+DockOttr pulls the image, verifies its digest and rechecks the rules. It stops and renames a running container, then recreates its configuration, mounts and networks using Docker Inspect. The replacement must pass its health check or run for about ten seconds without one. On success, the old container is removed. On failure, DockOttr attempts to restore it. A stopped container stays stopped and skips the startup check.
 
-DockOttr speichert die letzten 10.000 Ereignisse. Du kannst alle gespeicherten Einträge nach Ereignisart, Zeitraum und Suchbegriff filtern. Pro Seite erscheinen bis zu 50 Treffer. **Ausgeführte Updates** umfasst erfolgreiche automatische und manuelle Installationen einschließlich Selbstupdates. Ältere Selbstupdates ohne gespeicherten Auslöser erscheinen nur im gemeinsamen Updatefilter.
+> [!WARNING]
+> A successful replacement discards changes in the old container's writable layer. Keep persistent data in volumes or bind mounts. Restoring a previous container cannot undo database or volume migrations. Check compatibility and backups before updating critical services.
 
-Bei Aktionen für einen einzelnen Container zeigt DockOttr das Icon mit einem kleinen Statussymbol an. Der Verlauf speichert den Containernamen und die Image-Bezeichnung zum Zeitpunkt der Aktion. Du kannst nach beiden suchen. Bei älteren Einträgen ordnet DockOttr das Icon zu, wenn sich der Container aus der Meldung eindeutig erkennen lässt.
+For a self-update, a temporary helper from the running version replaces DockOttr, waits for its health check and removes itself. The interface is briefly unavailable. Automatic self-updates require an explicit individual rule for DockOttr.
 
-Über **Verlauf löschen** können Administratoren nach Bestätigung alle Einträge einschließlich ausgeblendeter Treffer entfernen. Die letzten Prüfergebnisse, Zeitpläne, Einstellungen und Daten zur Wiederherstellung bleiben erhalten.
+Manage other Compose services, Swarm services and containers with shared network stacks externally. DockOttr also stops replacement for special configurations such as AutoRemove and VolumesFrom.
 
-## Entwicklung
+## Notifications
 
-Verwende Node.js 24.14 oder neuer. `npm ci`, `npm test` und `npm run build` installieren, testen und bauen die App. `HOST=127.0.0.1 npm start` startet Backend und gebaute Oberfläche. Für die Entwicklung kann parallel `npm run dev` laufen. Lokale Daten landen in `data/`. Ohne Docker-Socket bleibt der Server erreichbar und zeigt die Engine als offline an.
+Connect Discord, ntfy, Gotify or Telegram under **Notifications**. Choose events when creating a connection or edit them later with the pencil icon. Updates available, check failures, health failures and recovery have separate switches. Automatic and manual installations each have success and failure switches. Self-updates follow the trigger that started them.
 
-GitHub Actions testet bei jedem Push die App, startet das gebaute Image und prüft Austausch und Wiederherstellung an einem temporären Container auf dem Runner. Erfolgreiche Builds erhalten einen Tag aus dem Commit-Hash. Der aktuelle Stand von `main` erhält zusätzlich `latest`. Der Workflow ändert keine laufende Installation.
+Choose English or German under **Message language**. New connections initially use the current interface language. Existing connections stay in German until edited. Changing your interface language later does not affect delivery.
+
+Use the paper plane icon to send a test, even when no events are selected. Changing events or language keeps saved credentials. DockOttr groups results per check and connection, lists failures first and includes the container, image and error details. For long lists, see **History** for the remaining entries. Container icons stay local.
+
+## History
+
+DockOttr keeps the latest 10,000 events. Filter by event type and time range or search the displayed messages, container names and images in the selected language. Each page contains up to 50 matches. **Installed updates** includes successful manual and automatic installations, including self-updates. Older self-updates with no recorded trigger appear only in the combined filter.
+
+Single-container events show the icon and a status badge. History preserves the container name and image at the time of the event. Older entries get an icon when the container can be identified unambiguously.
+
+Administrators can confirm **Clear history** to delete all events, including hidden results. This preserves current check results, schedules, settings, recovery data and metrics.
+
+## Development
+
+Use Node.js 24.14 or newer.
+
+```sh
+npm ci
+npm test
+npm run build
+HOST=127.0.0.1 npm start
+```
+
+Open [localhost:8080](http://127.0.0.1:8080). For frontend development run `npm run dev` in a second terminal. Local state lives in `data/`. Without a Docker socket, the server remains accessible and reports the engine as offline.
+
+GitHub Actions runs tests on each push, builds the image, starts a smoke test, checks container replacement and rollback, and tests self-updates with a local registry. Successful builds get a `sha-<commit>` tag. The latest successful build at the tip of `main` also gets `latest`. The workflow leaves running installations untouched.
+
+## License
+
+DockOttr uses the **PolyForm Strict License 1.0.0** with additional permissions for free, noncommercial hosting for people you personally know and for contributions to this project. See [LICENSE](LICENSE) for the binding terms.
