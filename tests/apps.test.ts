@@ -75,7 +75,7 @@ function engine(...existing: Listed[]) {
       return { Id: row.Id }
     },
     inspect: async (id) => {
-      const done = id.endsWith('-admin-id')
+      const done = /-(admin|config|probe)-id$/.test(id)
       const State = done
         ? { Status: 'exited', Running: false, ExitCode: 0 }
         : { Status: 'running', Running: true, Health: { Status: 'healthy' } }
@@ -155,7 +155,7 @@ test('store accepts only private host addresses, valid app accounts and fixed te
 test('only Nextcloud interprets an initial password hyphen as an installer option', () => {
   const password = '-starts-with-hyphen'
   assert.throws(() => installSchema.parse({ ...nextcloud, password }), /Bindestrich/)
-  assert.equal(installSchema.parse({ ...immich, password }).password, password)
+  assert.deepEqual(installSchema.parse({ ...immich, password }), { ...immich, password })
 })
 test('recognizes existing apps by image and only links managed web ports', () => {
   const existing = inventory([
@@ -552,4 +552,256 @@ test('installed app storage lists volume names and bind paths from the matching 
     },
     { service: 'nextcloud', source: 'webdata', destination: '/var/www/html' },
   ])
+})
+
+const address = '10.0.0.9'
+const ownerPassword = 'temporary$Password.123'
+const proxy: AppInstall = {
+  app: 'nginx-proxy-manager',
+  address,
+  port: 8181,
+  httpPort: 80,
+  httpsPort: 443,
+  account: 'admin@example.org',
+  password: ownerPassword,
+}
+const vault: AppInstall = {
+  app: 'vaultwarden',
+  address,
+  port: 8082,
+  domain: 'https://vault.example.org',
+  password: ownerPassword,
+}
+const home: AppInstall = {
+  app: 'homeassistant',
+  address,
+  port: 8123,
+  account: 'admin',
+  password: ownerPassword,
+  language: 'de',
+}
+const speed: AppInstall = { app: 'openspeedtest', address, port: 3000 }
+const dns: AppInstall = {
+  app: 'technitium',
+  address,
+  port: 5380,
+  dnsPort: 53,
+  domain: 'dns.home.arpa',
+  password: ownerPassword,
+  forwarders: ['1.1.1.1', '9.9.9.9'],
+}
+const updater: AppInstall = {
+  app: 'ddns-updater',
+  address,
+  port: 8000,
+  ddns: {
+    account: {
+      provider: 'cloudflare',
+      zone_identifier: '1'.repeat(32),
+      token: ownerPassword,
+      proxied: true,
+    },
+    family: 'both',
+    minutes: 15,
+    domains: ['nas.example.org', 'home.example.org'],
+  },
+}
+const singleApps = [proxy, vault, home, speed, dns, updater]
+
+test('single-app templates reject extra bindings, unrelated options and malformed accounts', () => {
+  for (const input of singleApps) {
+    assert.deepEqual(installSchema.parse(input), input)
+    for (const bad of [
+      { address: '0.0.0.0' },
+      { image: 'custom' },
+      { storage: { postgres: { root: '' } } },
+      { network: 'host' },
+      { privileged: true },
+    ])
+      assert.ok(!installSchema.safeParse({ ...input, ...bad }).success)
+  }
+  for (const bad of [
+    { ...proxy, httpsPort: 22 },
+    { ...proxy, httpPort: 443 },
+    { ...proxy, password: 'ü'.repeat(37) },
+    { ...home, account: 'Admin user' },
+    { ...home, language: 'fr' },
+    { ...speed, password: '1234567890' },
+    { ...speed, storage: { config: { root: '' } } },
+    { ...dns, dnsPort: 80 },
+    { ...dns, domain: '-invalid.name' },
+    { ...dns, forwarders: ['example.com'] },
+    { ...vault, password: 'tooshort' },
+    ...[
+      'http://vault.example.org',
+      'https://user:pass@server.example.com',
+      'https://vault.example.org/login',
+      'https://127.0.0.1',
+    ].map((domain) => ({ ...vault, domain })),
+    ...[
+      { minutes: 1 },
+      { family: 'auto' },
+      { domains: ['NA.s', 'na.s'] },
+      { domains: ['a..b'] },
+      { account: { provider: 'strato', token: 'bad' } },
+      { account: { provider: 'custom', url: 'http://example.org' } },
+      { account: { provider: 'duckdns', token: 'test' } },
+      { account: { provider: 'cloudflare', zone_identifier: 'z', token: 'x', proxied: true } },
+    ].map((bad) => ({ ...updater, ddns: { ...updater.ddns, ...bad } })),
+  ])
+    assert.equal(installSchema.safeParse(bad).success, false)
+})
+
+test('port checks cover HTTP, HTTPS, admin and both DNS transports', async () => {
+  for (const [input, port, protocol] of [
+    [proxy, 80, 'tcp'],
+    [proxy, 443, 'tcp'],
+    [dns, 53, 'udp'],
+    [dns, 53, 'tcp'],
+    [dns, 5380, 'tcp'],
+  ] as const) {
+    const row = {
+      ...container('busy'),
+      Ports: [{ Type: protocol, PrivatePort: port, PublicPort: port }],
+    }
+    const { api, images } = engine(row)
+    await assert.rejects(
+      installApp(api, input, () => {}),
+      new RegExp('Port ' + port),
+    )
+    assert.deepEqual(images, [])
+  }
+  assert.throws(() => checkInstall(inventory([]), { ...proxy, httpPort: 8181 }), /Port 8181/)
+  assert.throws(() => checkInstall(inventory([]), { ...dns, dnsPort: 5380 }), /Port 5380/)
+  checkInstall({ ...inventory([]), udpPorts: [8181] }, proxy)
+  checkInstall({ ...inventory([]), root: '/etc/..', media: '/etc/..' }, speed)
+})
+
+for (const [input, image, bindings, mounts] of [
+  [
+    proxy,
+    'jc21/nginx-proxy-manager:2.17.1',
+    { '81/tcp': 8181, '80/tcp': 80, '443/tcp': 443 },
+    ['/data', '/etc/letsencrypt'],
+  ],
+  [vault, 'vaultwarden/server:latest', { '80/tcp': 8082 }, ['/data']],
+  [home, 'ghcr.io/home-assistant/home-assistant:stable', { '8123/tcp': 8123 }, ['/config']],
+  [speed, 'openspeedtest/latest:latest', { '3000/tcp': 3000 }, []],
+  [dns, 'technitium/dns-server:latest', { '5380/tcp': 5380, '53/tcp': 53, '53/udp': 53 }, ['/etc/dns']],
+  [updater, 'qmcgaw/ddns-updater:latest', { '8000/tcp': 8000 }, ['/updater/data']],
+] as const)
+  test(
+    input.app + ' publishes only declared ports and keeps credentials out of the running configuration',
+    async () => {
+      const { app } = input
+      const { api, created, images, running } = engine(self)
+      const steps: string[] = []
+      let ipv6 = false
+      api.createNetwork = async (_name, _labels, enabled = false) => {
+        ipv6 = enabled
+        return { Id: 'new-net' }
+      }
+      await installApp(api, input, (step) => steps.push(step))
+      assert.deepEqual(images, [image])
+      assert.equal(inventory([container('existing', image)]).existing[app]?.name, 'existing')
+      assert.equal(running.size, 2)
+      assert.equal(ipv6, app === 'ddns-updater')
+      const main = created.get(app)!
+      assert.ok(!JSON.stringify([main, steps]).includes(ownerPassword))
+      assert.equal(main.Image, image)
+      assert.deepEqual(
+        main.HostConfig.PortBindings,
+        Object.fromEntries(
+          Object.entries(bindings).map(([key, value]) => [
+            key,
+            [{ HostIp: address, HostPort: String(value) }],
+          ]),
+        ),
+      )
+      assert.deepEqual(
+        (main.HostConfig.Binds || []).map((b) => b.split(':')[1]),
+        mounts,
+      )
+      assert.equal(main.HostConfig.RestartPolicy?.Name, 'unless-stopped')
+      assert.match(main.HostConfig.NetworkMode, /^dockottr-/)
+      for (const [name, helper] of created)
+        if (name !== app) {
+          assert.equal(helper.HostConfig.PortBindings, undefined)
+          assert.equal(helper.HostConfig.LogConfig?.Type, 'none')
+          assert.equal(helper.Labels['io.dockottr.helper'], 'true')
+        }
+      const helper = (suffix: string) => [...created].find(([name]) => name.endsWith(suffix))?.[1]
+      if (app === 'nginx-proxy-manager' || app === 'homeassistant') {
+        assert.match(helper('-admin')!.HostConfig.NetworkMode, /^container:.*-setup-id$/)
+        const account = JSON.parse(helper('-admin')!.Env[0].slice('ACCOUNT='.length))
+        assert.deepEqual(helper('-setup')!.Env, [])
+        if (app === 'nginx-proxy-manager') {
+          assert.equal(account.email, proxy.account)
+          assert.equal(account.auth.secret, ownerPassword)
+        } else {
+          assert.equal(account.language, 'de')
+          assert.equal(account.username, home.account)
+          assert.equal(account.password, ownerPassword)
+        }
+      }
+      if (app === 'technitium') {
+        assert.ok(helper('-setup')!.Env.includes('DNS_SERVER_ADMIN_PASSWORD=' + ownerPassword))
+        assert.ok(main.Env.includes('DNS_SERVER_FORWARDERS=1.1.1.1,9.9.9.9'))
+        assert.ok(main.Env.includes('DNS_SERVER_RECURSION=AllowOnlyForPrivateNetworks'))
+      }
+      if (app === 'vaultwarden') {
+        assert.ok(main.Env.includes('DOMAIN=' + vault.domain))
+        assert.ok(main.Env.includes('SIGNUPS_ALLOWED=false'))
+        assert.match(
+          main.Env.find((v) => v.startsWith('ADMIN_TOKEN='))!,
+          /^ADMIN_TOKEN=\$argon2id\$v=19\$m=65536,t=3,p=4\$.+\$.+$/,
+        )
+        const row = {
+          ...container('vaultwarden'),
+          Labels: main.Labels,
+          Ports: [{ Type: 'tcp', IP: address, PublicPort: 8082, PrivatePort: 80 }],
+        }
+        assert.equal(inventory([row]).existing.vaultwarden?.url, vault.domain)
+        assert.equal(
+          inventory([
+            { ...row, Labels: { ...main.Labels, 'io.dockottr.vault-url': 'javascript:alert(1)' } },
+          ]).existing.vaultwarden?.url,
+          undefined,
+        )
+      }
+      if (app === 'ddns-updater') {
+        assert.deepEqual(main.Env, ['PERIOD=15m'])
+        const seed = helper('-config')!
+        assert.equal(seed.Image, self.ImageID)
+        assert.equal(seed.HostConfig.NetworkMode, 'none')
+        assert.equal(seed.HostConfig.ReadonlyRootfs, true)
+        assert.equal(helper('-probe')!.HostConfig.NetworkMode, 'container:ddns-updater-id')
+        const config = JSON.parse(seed.Env[0].slice('SETTINGS='.length))
+        assert.deepEqual(
+          config.settings,
+          updater.ddns.domains.flatMap((domain) =>
+            ['ipv4', 'ipv6'].map((ip_version) => ({
+              ...updater.ddns.account,
+              domain,
+              ip_version,
+              ttl: 1,
+            })),
+          ),
+        )
+      }
+    },
+  )
+
+test('an unsuccessful DDNS configuration never starts the updater or retains its helper', async () => {
+  const { api, created, running, images } = engine()
+  api.inspect = async () => ({ State: { Running: false, Status: 'exited', ExitCode: 1 } }) as Inspect
+  await assert.rejects(
+    installApp(api, updater, () => {}),
+    /Start fehlgeschlagen/,
+  )
+  assert.equal(running.size, 0)
+  assert.equal(created.size, 1)
+  assert.ok(!created.has('ddns-updater'))
+  assert.ok(images.includes('node:24-alpine'))
+  assert.equal(get('appInstall', null), null)
 })

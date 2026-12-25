@@ -2,6 +2,68 @@ import { eventTranslations } from '../server/language.ts'
 
 export const english = {
   ...eventTranslations,
+  'Vergleich und Zeitpunkt': 'Comparison and time',
+  'Welche Regel hat Vorrang?': 'Which rule takes priority?',
+  'Apps suchen …': 'Search apps …',
+  'Apps suchen': 'Search apps',
+  'Leite Domains an deine Dienste weiter und verwalte HTTPS-Zertifikate im Browser.':
+    'Route domains to your services and manage HTTPS certificates in the browser.',
+  'Verwalte Passwörter und sichere Notizen mit deinen Bitwarden-Apps.':
+    'Manage passwords and secure notes with your Bitwarden apps.',
+  'Verbinde Smart-Home-Geräte und erstelle Automationen für dein Zuhause.':
+    'Connect smart home devices and build automations for your home.',
+  'Miss im Browser, wie schnell die Verbindung zwischen deinem Gerät und dem Server ist.':
+    'Measure the speed between your device and the server in your browser.',
+  'Halte DNS-Einträge aktuell, wenn sich deine öffentliche IP-Adresse ändert.':
+    'Keep DNS records up to date when your public IP address changes.',
+  'Betreibe einen DNS-Server für dein Heimnetz und verwalte lokale Domains und Filter.':
+    'Run a DNS server for your home network and manage local domains and filters.',
+  'Daten und Zertifikate': 'Data and certificates',
+  'Tresore und Anhänge': 'Vaults and attachments',
+  'Konfiguration und Verlauf': 'Configuration and history',
+  'DNS-Zonen und Einstellungen': 'DNS zones and settings',
+  'Konfiguration und IP-Verlauf': 'Configuration and IP history',
+  'DockOttr erstellt einen eigenen Ordner oder ein neues Docker-Volume.':
+    'DockOttr creates a dedicated folder or new Docker volume.',
+  'DynDNS-Anbieter': 'Dynamic DNS provider',
+  'Gib bis zu 20 unterschiedliche, vollständige Domains ein.':
+    'Enter up to 20 distinct, fully qualified domain names.',
+  'Domains, durch Kommas getrennt': 'Domains, separated by commas',
+  'Zonen-ID': 'Zone ID',
+  '32 Zeichen': '32 characters',
+  'Cloudflare-Proxy aktivieren': 'Enable Cloudflare proxy',
+  Kundennummer: 'Customer number',
+  'API-Schlüssel': 'API key',
+  'Präfix.Schlüssel': 'prefix.key',
+  'API-Passwort': 'API password',
+  'DynDNS-Passwort': 'Dynamic DNS password',
+  'IP-Version': 'IP version',
+  'Intervall (Min.)': 'Interval (min)',
+  'DDNS Updater darf diese DNS-Einträge ab dem Start ändern.':
+    'Allow DDNS Updater to change these DNS records as soon as it starts.',
+  'Zugangsdaten liegen in config.json im gewählten Speicher. Prüfe den ersten DNS-Abgleich in der App.':
+    'Credentials are stored in config.json at the selected location. Check the first DNS update in the app.',
+  'Bitte eine HTTPS-Adresse ohne Pfad angeben.': 'Enter an HTTPS address without a path.',
+  'Gib einen vollständigen Servernamen ein.': 'Enter a fully qualified server name.',
+  'Gib bis zu vier IPv4-Adressen ein.': 'Enter up to four IPv4 addresses.',
+  'HTTPS-Adresse des Tresors': 'Vault HTTPS URL',
+  'Admin-Token für /admin': 'Admin token for /admin',
+  'Richte HTTPS über einen Reverse Proxy ein. Öffne dann /admin mit deinem Token und lade dein erstes Konto ein. Öffentliche Registrierungen sind gesperrt.':
+    'Set up HTTPS using a reverse proxy. Then open /admin with your token and invite your first account. Public registration is disabled.',
+  'Passwort für den Benutzer admin': 'Password for the admin user',
+  'DNS-Servername': 'DNS server name',
+  'DNS-Weiterleitungen (optional)': 'DNS forwarders (optional)',
+  'Melde dich anschließend an und schließe die Einrichtung ab. Im privaten Docker-Netzwerk ist die automatische Geräteerkennung eingeschränkt. USB und Bluetooth sind nicht freigegeben.':
+    'Sign in to finish setup. The private Docker network limits device discovery. USB and Bluetooth access are disabled.',
+  'Wähle den Standardport oder einen Port ab 1024.': 'Use the default port or a port of 1024 or higher.',
+  'Admin-Port': 'Admin port',
+  'Der Geschwindigkeitstest benötigt weder ein Konto noch dauerhaften Speicher.':
+    'The speed test needs no account or persistent storage.',
+  'Für eingehende Anfragen sind 80 und 443 vorgesehen. DockOttr ändert keine Routerfreigaben.':
+    'Incoming traffic normally uses ports 80 and 443. DockOttr leaves router settings unchanged.',
+  'DNS-Port (TCP und UDP)': 'DNS port (TCP and UDP)',
+  'Die meisten Geräte verwenden Port 53. Die DNS-Einstellungen im Heimnetz bleiben unverändert.':
+    'Most devices use port 53. Your home network DNS settings remain unchanged.',
   Benachrichtigungen: 'Notifications',
   'Wähle für jede Verbindung, welche Meldungen du erhalten möchtest.':
     'Choose which events to receive for each connection.',
@@ -241,12 +303,12 @@ export const english = {
   'Erneut versuchen': 'Try again',
   Verwaltung: 'Administration',
   Abmelden: 'Sign out',
-  'Konto und Menü': 'Account and menu',
+  'Konto und Einstellungen': 'Account and preferences',
+  'Menü öffnen': 'Open menu',
+  Arbeitsbereich: 'Workspace',
+  Überwachung: 'Monitoring',
   Hauptmenü: 'Main menu',
-  Mehr: 'More',
-  'Weitere Seiten und Konto': 'More pages and account',
   'Menü schließen': 'Close menu',
-  'Weitere Seiten': 'More pages',
   'Docker ist nicht erreichbar. Die Anzeige kann veraltet sein.':
     'Docker is unreachable. The information shown may be out of date.',
   'Verbindung wird wiederhergestellt …': 'Reconnecting …',

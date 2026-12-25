@@ -16,6 +16,14 @@ export const eventTranslations = {
 
 const messages: Record<string, string> = {
   ...eventTranslations,
+  'Bitte die vollständige DuckDNS-Adresse angeben.': 'Enter the full DuckDNS address.',
+  'Bitte mindestens 12 Zeichen ohne äußere Leerzeichen verwenden.':
+    'Use at least 12 characters with no leading or trailing spaces.',
+  'Bitte maximal 72 Bytes für das Proxy-Passwort verwenden.':
+    'The proxy password cannot exceed 72 bytes.',
+  'Bitte eine HTTPS-Adresse ohne Pfad angeben.': 'Enter an HTTPS address without a path.',
+  'Lade Einrichtungshilfe': 'Pulling the setup helper',
+  'Schreibe DNS-Konfiguration': 'Writing DNS configuration',
   'Suche Laufwerke': 'Scanning drives',
   'Laufwerkserkennung benötigt den DockOttr-Container. Weitere Speicherorte über STORE_DRIVES festlegen.':
     'Drive detection requires the DockOttr container. Configure STORE_DRIVES for additional locations.',
@@ -242,7 +250,7 @@ function single(text: string): string {
       /^Bitte mindestens (\d+) Zeichen für das Passwort verwenden\.$/,
       'Use at least $1 characters for the password.',
     )
-    .replace(/^(Nextcloud|Immich) ist bereits vorhanden\.$/, '$1 already exists.')
+    .replace(/^(.+) ist bereits vorhanden\.$/, '$1 already exists.')
     .replace(/^Port (\d+) ist bereits belegt\.$/, 'Port $1 is already in use.')
     .replace(/^Containername „(.+)“ ist bereits belegt\.$/, 'The container name “$1” is already in use.')
     .replace(

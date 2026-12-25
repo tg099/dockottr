@@ -202,10 +202,11 @@ export const docker = {
   pause: (id: string) => request('/containers/' + esc(id) + '/pause', 'POST'),
   unpause: (id: string) => request('/containers/' + esc(id) + '/unpause', 'POST'),
   remove: (id: string) => request('/containers/' + esc(id), 'DELETE'),
-  createNetwork: (name: string, labels: Record<string, string>) =>
+  createNetwork: (name: string, labels: Record<string, string>, ipv6 = false) =>
     request<{ Id: string }>('/networks/create', 'POST', {
       Name: name,
       Driver: 'bridge',
+      EnableIPv6: ipv6 || undefined,
       Labels: labels,
     }),
   removeNetwork: (id: string) => request('/networks/' + esc(id), 'DELETE'),

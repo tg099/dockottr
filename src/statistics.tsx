@@ -2,6 +2,7 @@ import { msg, tr, locale, language } from './language.ts'
 import { useState, useMemo, useId } from 'react'
 import {
   Activity,
+  SlidersHorizontal,
   ArrowDown,
   ArrowUp,
   CalendarDays,
@@ -584,6 +585,7 @@ export function Statistics() {
   const [metric, select] = useState<Metric>('cpu'),
     [compare, second] = useState('')
   const [tab, view] = useState('details')
+  const [advanced, setAdvanced] = useState(false)
   const sources = [
     ...(all?.devices ?? []).filter((r) => r.name === '@total'),
     ...(all?.rows ?? []).toSorted((a, b) => a.name.localeCompare(b.name, locale)),
@@ -637,7 +639,16 @@ export function Statistics() {
         <Updated data={all} />
       </header>
       <LiveStatus live={live} />
-      <div className="stats-controls">
+      <div className={'stats-controls' + (advanced ? ' expanded' : '')}>
+        <button
+          className={'icon chart-options' + (advanced || compare || until ? ' chosen' : '')}
+          onClick={() => setAdvanced(!advanced)}
+          aria-expanded={advanced}
+          aria-label={tr('Vergleich und Zeitpunkt')}
+          title={tr('Vergleich und Zeitpunkt')}
+        >
+          <SlidersHorizontal />
+        </button>
         <select
           value={name}
           aria-label={tr('Datenquelle')}
@@ -650,7 +661,12 @@ export function Statistics() {
           {!active && <option value={name}>{display(name)}</option>}
           {sourceOptions(sources)}
         </select>
-        <select value={compare} aria-label={tr('Vergleich')} onChange={(e) => second(e.target.value)}>
+        <select
+          className="compare-source"
+          value={compare}
+          aria-label={tr('Vergleich')}
+          onChange={(e) => second(e.target.value)}
+        >
           <option value="">{tr('Vergleichen mit …')}</option>
           {sourceOptions(sources.filter((r) => r.name !== name && options(r.name).includes(k)))}
         </select>
@@ -707,10 +723,10 @@ export function Statistics() {
           />
         </label>
       </details>
-      <div className="reading-grid">
+      <div className="reading-grid panel">
         {tiles.map(([key, Icon]) => (
           <button
-            className="panel reading"
+            className="reading"
             key={key}
             aria-pressed={key === k}
             onClick={() => switchMetric(key)}

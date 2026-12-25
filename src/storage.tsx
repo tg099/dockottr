@@ -4,6 +4,7 @@ import {
   databaseDrive,
   storageBase,
   storageTargets,
+  storageKinds,
   validFolder,
   type AppId,
   type AppStorage,
@@ -26,7 +27,7 @@ function destinations(store: StoreState, drives: StoreDrive[], database: boolean
   ]
 }
 
-export function useStorage(store: StoreState) {
+export function useStorage(store: StoreState, app: AppId) {
   const [storage, setStorage] = useState<AppStorage>({})
   const [result, setResult] = useState<StoreDrive[]>()
   const [scanning, setScanning] = useState(false)
@@ -48,12 +49,14 @@ export function useStorage(store: StoreState) {
     setStorage((current) => ({ ...current, [kind]: target }))
   }
   const targets = storageTargets(store, storage)
-  const invalid = Object.entries(targets).some(
-    ([kind, target]) =>
+  const invalid = storageKinds(app).some((kind) => {
+    const target = targets[kind]
+    return (
       !destinations(store, drives, kind === 'postgres').includes(target.root) ||
       drives.find((d) => d.path === target.root)?.free === 0 ||
-      (!!target.folder && !validFolder(target.folder)),
-  )
+      (!!target.folder && !validFolder(target.folder))
+    )
+  })
   return {
     storage,
     targets,
@@ -67,27 +70,27 @@ export function useStorage(store: StoreState) {
   }
 }
 
-export function StorageFields({
-  app,
-  files,
-  options,
-}: {
-  app: AppId
-  files: string
-  options: ReturnType<typeof useStorage>
-}) {
+export function StorageFields({ app, options }: { app: AppId; options: ReturnType<typeof useStorage> }) {
   const { data } = useApp()
   const store = data.store!
   const { targets, change, scan, scanning, error, drives, scanned } = options
-  const sections = [
-    ['media', files, app === 'immich' ? 'library' : 'files'],
-    [
-      'config',
-      app === 'immich' ? tr('Cache und KI-Modelle') : tr('Konfiguration und Cache'),
-      app === 'immich' ? 'cache, models, redis' : 'html, redis',
-    ],
-    ['postgres', 'PostgreSQL', 'postgres'],
-  ] as const
+  const config: Record<AppId, [string, string]> = {
+    nextcloud: [tr('Konfiguration und Cache'), 'html, redis'],
+    immich: [tr('Cache und KI-Modelle'), 'cache, models, redis'],
+    'nginx-proxy-manager': [tr('Daten und Zertifikate'), 'data, letsencrypt'],
+    vaultwarden: [tr('Tresore und Anhänge'), 'data'],
+    homeassistant: [tr('Konfiguration und Verlauf'), 'config'],
+    technitium: [tr('DNS-Zonen und Einstellungen'), 'config'],
+    'ddns-updater': [tr('Konfiguration und IP-Verlauf'), 'config'],
+    openspeedtest: ['', ''],
+  }
+  const sections = {
+    media: app === 'immich' ? [tr('Fotos und Videos'), 'library'] : [tr('Dateien'), 'files'],
+    config: config[app],
+    postgres: ['PostgreSQL', 'postgres'],
+  }
+  const kinds = storageKinds(app)
+  if (!kinds.length) return null
   return (
     <section className="store-drives">
       <header>
@@ -116,7 +119,8 @@ export function StorageFields({
           )}
         </small>
       ) : null}
-      {sections.map(([kind, label, folders]) => {
+      {kinds.map((kind) => {
+        const [label, folders] = sections[kind]
         const target = targets[kind]
         const drive = drives.find((d) => d.path === target.root)
         const roots = destinations(store, drives, kind === 'postgres')
@@ -194,7 +198,9 @@ export function StorageFields({
         )
       })}
       <small>
-        {tr('PostgreSQL benötigt ein lokales Laufwerk. Docker-Volumes werden neu angelegt.')}
+        {kinds.includes('postgres')
+          ? tr('PostgreSQL benötigt ein lokales Laufwerk. Docker-Volumes werden neu angelegt.')
+          : tr('DockOttr erstellt einen eigenen Ordner oder ein neues Docker-Volume.')}
       </small>
     </section>
   )

@@ -17,11 +17,9 @@ import {
   SlidersHorizontal,
   CheckCircle2,
   AlertCircle,
-  Filter,
   Folder,
   PauseCircle,
   Pin,
-  ArrowUpFromLine,
   PlayCircle,
   Timer,
   History,
@@ -155,26 +153,28 @@ export function Overview() {
               <RefreshCw className={data.checking ? 'spin' : ''} />
               {data.checking ? tr('Prüfe …') : tr('Jetzt prüfen')}
             </button>
-            <button
-              className="primary"
-              disabled={!targets.length || noUpdate}
-              onClick={() => open({ kind: 'update-all', targets })}
-            >
-              <Download />
-              {tr('Alle aktualisieren')}
-              {targets.length > 0 && <span className="update-count">{targets.length}</span>}
-            </button>
+            {targets.length > 0 && (
+              <button
+                className="primary"
+                disabled={noUpdate}
+                onClick={() => open({ kind: 'update-all', targets })}
+              >
+                <Download />
+                {tr('Alle aktualisieren')}
+                <span className="update-count">{targets.length}</span>
+              </button>
+            )}
           </div>
         )}
       </header>
-      <div className="metrics">
+      <div className="panel metrics" role="group" aria-label={tr('Update-Status')}>
         {filters.map(([id, label, Icon, color]) => {
           const total = id === 'all'
           return (
             <button
               key={id}
               aria-pressed={filter === id}
-              className={'metric panel ' + (total ? 'ocean' : '')}
+              className={'metric ' + (total ? 'ocean' : '')}
               onClick={() => select(filter === id ? 'all' : id)}
             >
               <span className="metric-text">
@@ -243,7 +243,7 @@ export function Overview() {
               onClick={() => setShow(!show)}
               aria-label="Filter"
             >
-              <Filter />
+              <SlidersHorizontal />
               <span>Filter</span>
             </button>
           </div>
@@ -324,106 +324,69 @@ export function Overview() {
             </button>
           </div>
         )}
-        <div className="row heading">
+        <div className="update-row headings" aria-hidden="true">
           <span>{tr('Name / Image')}</span>
           <span>{tr('Update-Status')}</span>
           <span>{tr('Prüfintervall')}</span>
           <span>{tr('Zuletzt geprüft')}</span>
-          <span>{tr('Aktionen')}</span>
         </div>
         {items.map((c) => {
           const active = c.state === 'running'
           const source = settings.rules.find((r) => r.id === c.source)
-          const detail = () => open({ kind: 'details', c })
-          const install = admin && c.status === 'available' && !c.blocked
+          const install = admin && c.status === 'available' && !c.blocked && !c.updatePhase
           return (
-            <div key={c.id} className="row item">
-              <button className="identity" onClick={detail}>
-                <span className="symbol">
-                  <ContainerMark container={c} />
-                  <i className={'dot ' + (active ? '' : 'off')} title={stateLabel(c.state)} />
+            <div className="update-row entry" key={c.id}>
+              <button
+                className="entry-details"
+                onClick={() => open({ kind: 'details', c })}
+                aria-label={[
+                  tr('Containerdetails'),
+                  c.name,
+                  stateLabel(c.state),
+                  tr(statuses[c.status][0]),
+                ].join(' · ')}
+                aria-haspopup="dialog"
+              >
+                <span className="identity">
+                  <span className="symbol">
+                    <ContainerMark container={c} />
+                    <i className={'dot ' + (active ? '' : 'off')} title={stateLabel(c.state)} />
+                  </span>
+                  <span className="names">
+                    <strong title={c.name}>{c.name}</strong>
+                    <small title={c.image}>{c.image}</small>
+                  </span>
                 </span>
-                <span className="names">
-                  <strong title={c.name}>{c.name}</strong>
-                  <small title={c.image}>{c.image}</small>
+                <span className="update-status">
+                  <Status c={c} />
                 </span>
-              </button>
-              <button className="status" onClick={detail}>
-                <Status c={c} />
-              </button>
-              <div className="interval" title={msg(c.blocked) || ruleLabel(source)}>
-                <span>
+                <span className="interval" title={msg(c.blocked) || ruleLabel(source)}>
                   {c.blocked ? (
                     <LockKeyhole aria-label={tr('Updates gesperrt')} />
+                  ) : c.autoPaused ? (
+                    <PauseCircle aria-label={tr('Pausiert bis zum Start')} />
                   ) : c.auto ? (
                     <Zap aria-label={tr('Auto-Update')} />
-                  ) : (
-                    <Clock3 />
-                  )}
+                  ) : null}
                   {scheduleLabel(c)}
                 </span>
-                <small>
-                  {c.blocked
-                    ? tr('Gesperrt ·') + ' '
-                    : c.autoPaused
-                      ? tr('Auto pausiert ·') + ' '
-                      : c.auto
-                        ? 'Auto · '
-                        : ''}
-                  {ruleLabel(source)}
-                </small>
-              </div>
-              <span className="last" title={c.time ? new Date(c.time).toLocaleString(locale) : ''}>
-                {formatTime(c.time)}
-              </span>
-              <div className="acts">
-                {admin && (
-                  <>
-                    {install ? (
-                      <button
-                        className="icon update"
-                        aria-label={tr('Aktualisieren ·') + ' ' + c.name}
-                        title={tr('Aktualisieren')}
-                        disabled={!!c.updatePhase || noUpdate}
-                        onClick={() => open({ kind: 'update', c })}
-                      >
-                        <ArrowUpFromLine />
-                      </button>
-                    ) : (
-                      <button
-                        className="icon"
-                        disabled={!!c.updatePhase || noCheck}
-                        aria-label={tr('Prüfen ·') + ' ' + c.name}
-                        title={tr('Jetzt prüfen')}
-                        onClick={() => run('check', { id: c.id }).catch(fail)}
-                      >
-                        <RefreshCw />
-                      </button>
-                    )}
-                    <button
-                      className="icon"
-                      title={tr('Individuelle Regel')}
-                      aria-label={tr('Regel ·') + ' ' + c.name}
-                      onClick={() =>
-                        open({
-                          kind: 'rule',
-                          rule: source?.kind === 'container' ? source : newRule('container', c.name, c),
-                        })
-                      }
-                    >
-                      <SlidersHorizontal />
-                    </button>
-                  </>
-                )}
+                <span className="last" title={c.time ? new Date(c.time).toLocaleString(locale) : ''}>
+                  {formatTime(c.time)}
+                </span>
+              </button>
+              {install ? (
                 <button
-                  className="icon more"
-                  title="Details"
-                  aria-label={'Details · ' + c.name}
-                  onClick={detail}
+                  className="icon update"
+                  aria-label={tr('Aktualisieren ·') + ' ' + c.name}
+                  title={tr('Aktualisieren')}
+                  disabled={noUpdate}
+                  onClick={() => open({ kind: 'update', c })}
                 >
-                  <ChevronRight />
+                  <Download />
                 </button>
-              </div>
+              ) : (
+                <ChevronRight className="entry-arrow" />
+              )}
             </div>
           )
         })}

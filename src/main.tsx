@@ -8,7 +8,7 @@ import {
   History,
   ListFilter,
   LogOut,
-  Ellipsis,
+  Menu,
   Activity,
   Boxes,
   Store,
@@ -17,7 +17,7 @@ import {
   X,
   Server,
   KeyRound,
-  ChevronDown,
+  Settings,
 } from 'lucide-react'
 import { isInstalledUpdate, type EventItem, type Session, type Snapshot, type User } from '../shared.ts'
 import {
@@ -42,6 +42,7 @@ import { Containers, Networks, Logs } from './containers.tsx'
 import { Statistics } from './statistics.tsx'
 import { AppStore, InstallApp } from './apps.tsx'
 import './styles.css'
+import './overview.css'
 import './monitoring.css'
 import './apps.css'
 
@@ -74,8 +75,31 @@ function Login({ setup, ready }: { setup: boolean; ready: () => Promise<void> })
   )
 }
 function EditorView({ editor }: { editor: Editor }) {
-  const { run } = useApp()
+  const { run, open, user, admin, fail } = useApp()
   switch (editor.kind) {
+    case 'account':
+      return (
+        <Modal title={tr('Konto und Einstellungen')}>
+          <div className="inline account-user">
+            <span className="avatar">{user.name[0].toUpperCase()}</span>
+            <div className="grow">
+              <strong>{user.name}</strong>
+              <small>{admin ? 'Administrator' : tr('Lesezugriff')}</small>
+            </div>
+          </div>
+          <Preferences />
+          <div className="account-actions">
+            <button className="secondary" onClick={() => open({ kind: 'password' })}>
+              <KeyRound />
+              {tr('Passwort ändern')}
+            </button>
+            <button className="textbtn" onClick={() => editor.logout().catch(fail)}>
+              <LogOut />
+              {tr('Abmelden')}
+            </button>
+          </div>
+        </Modal>
+      )
     case 'install':
       return <InstallApp app={editor.app} />
     case 'update-all':
@@ -112,23 +136,23 @@ function EditorView({ editor }: { editor: Editor }) {
       )
   }
 }
+const sections = ['Arbeitsbereich', 'Überwachung', 'Verwaltung'] as const
 const pages = [
-  ['overview', 'Übersicht', LayoutDashboard, Overview, false],
-  ['containers', 'Container', Boxes, Containers, false],
-  ['statistics', 'Statistik', Activity, Statistics, false],
-  ['networks', 'Netzwerke', Network, Networks, false],
-  ['store', 'Store', Store, AppStore, true],
-  ['logs', 'Live-Logs', ScrollText, Logs, true],
-  ['rules', 'Prüfregeln', ListFilter, Rules, true],
-  ['history', 'Verlauf', History, HistoryView, false],
-  ['notifications', 'Benachrichtigungen', Bell, Notifications, true],
-  ['users', 'Benutzer', Users, UserView, true],
+  ['overview', 'Übersicht', LayoutDashboard, Overview, false, 'Arbeitsbereich'],
+  ['containers', 'Container', Boxes, Containers, false, 'Arbeitsbereich'],
+  ['store', 'Store', Store, AppStore, true, 'Arbeitsbereich'],
+  ['statistics', 'Statistik', Activity, Statistics, false, 'Überwachung'],
+  ['networks', 'Netzwerke', Network, Networks, false, 'Überwachung'],
+  ['logs', 'Live-Logs', ScrollText, Logs, true, 'Überwachung'],
+  ['history', 'Verlauf', History, HistoryView, false, 'Überwachung'],
+  ['rules', 'Prüfregeln', ListFilter, Rules, true, 'Verwaltung'],
+  ['notifications', 'Benachrichtigungen', Bell, Notifications, true, 'Verwaltung'],
+  ['users', 'Benutzer', Users, UserView, true, 'Verwaltung'],
 ] as const
 function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) {
   const [data, setData] = useState<Snapshot>()
   const [page, go] = useState(location.hash.slice(1))
   const [drawer, menu] = useState(false)
-  const [profile, toggle] = useState(false)
   const [editor, open] = useState<Editor | null>(null)
   const [toast, tell] = useState<{ message: string; error?: boolean; event?: EventItem }>()
   const [error, setError] = useState('')
@@ -177,7 +201,6 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
     const update = () => {
       go(location.hash.slice(1))
       menu(false)
-      toggle(false)
       open(null)
       window.scrollTo(0, 0)
     }
@@ -253,158 +276,103 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
       </main>
     )
   const available = data.containers.filter((c) => c.status === 'available').length
-  const shortcuts = visible.slice(0, 4)
-  const moreActive = !shortcuts.some(([id]) => id === current[0])
+  function account() {
+    menu(false)
+    open({ kind: 'account', logout: () => api('logout', {}).then(reset) })
+  }
+  const offline = data.offline || !!error
+  const avatar = <span className="avatar">{user.name[0].toUpperCase()}</span>
   const side = (
     <div className="side">
       <div className="top">
         <Logo />
+        <button className="mobile icon" aria-label={tr('Menü schließen')} onClick={() => menu(false)}>
+          <X />
+        </button>
       </div>
-      <nav>
-        {visible.map(([id, label, Icon]) => (
-          <div key={id}>
-            {(id === 'overview' || id === 'notifications') && (
-              <p>{id === 'overview' ? 'Docker' : tr('Verwaltung')}</p>
-            )}
-            <a
-              href={'#' + id}
-              aria-current={current[0] === id ? 'page' : undefined}
-              onClick={() => {
-                toggle(false)
-                menu(false)
-              }}
-            >
-              <Icon />
-              {tr(label)}
-              {id === 'overview' && available > 0 && <b>{available}</b>}
-            </a>
-          </div>
-        ))}
+      <nav aria-label={tr('Hauptmenü')}>
+        {sections.map((label) => {
+          const links = visible.filter((p) => p[5] === label)
+          if (!links.length) return null
+          return (
+            <div key={label} role="group" aria-label={tr(label)}>
+              <p>{tr(label)}</p>
+              {links.map(([id, title, Icon]) => (
+                <a
+                  key={id}
+                  href={'#' + id}
+                  aria-current={current[0] === id ? 'page' : undefined}
+                  onClick={() => menu(false)}
+                >
+                  <Icon />
+                  {tr(title)}
+                  {id === 'overview' && available > 0 && <b>{available}</b>}
+                </a>
+              ))}
+            </div>
+          )
+        })}
       </nav>
       <div className="bottom">
         <div className="connection">
           <Server />
           <span>Docker Engine</span>
-          <i className={'dot ' + (data.offline || error ? 'off' : '')} />
-          <small>{data.offline || error ? 'Offline' : 'Online'}</small>
+          <i className={'dot ' + (offline ? 'off' : '')} />
+          <small>{offline ? 'Offline' : 'Online'}</small>
         </div>
-        <Preferences />
-        <div className="profile">
-          {profile && (
-            <div className="account panel">
-              <button
-                onClick={() => {
-                  menu(false)
-                  toggle(false)
-                  open({ kind: 'password' })
-                }}
-              >
-                <KeyRound />
-                {tr('Passwort ändern')}
-              </button>
-              <button onClick={() => api('logout', {}).then(reset).catch(fail)}>
-                <LogOut />
-                {tr('Abmelden')}
-              </button>
-            </div>
-          )}
-          <button onClick={() => toggle(!profile)} aria-expanded={profile}>
-            <span className="avatar">{user.name[0].toUpperCase()}</span>
-            <span className="grow">
-              <strong>{user.name}</strong>
-              <small>{admin ? 'Administrator' : tr('Lesezugriff')}</small>
-            </span>
-            <ChevronDown />
-          </button>
-        </div>
+        <button
+          className="profile"
+          onClick={account}
+          aria-haspopup="dialog"
+          aria-label={tr('Konto und Einstellungen')}
+        >
+          {avatar}
+          <span className="grow">
+            <strong>{user.name}</strong>
+            <small>{admin ? 'Administrator' : tr('Lesezugriff')}</small>
+          </span>
+          <Settings />
+        </button>
       </div>
     </div>
   )
   return (
     <AppContext.Provider value={{ user, data, admin, open, run, fail }}>
       <aside>{side}</aside>
-      <div className="mobile top">
-        <Logo />
-        <button className="mobile-user" aria-label={tr('Konto und Menü')} onClick={() => menu(true)}>
-          <i className={'dot ' + (data.offline || error ? 'off' : '')} />
-          {user.name}
-          <span className="avatar">{user.name[0].toUpperCase()}</span>
-        </button>
-      </div>
-      <nav className="dock mobile" aria-label={tr('Hauptmenü')}>
-        {shortcuts.map(([id, label, Icon]) => (
-          <a href={'#' + id} key={id} aria-current={current[0] === id ? 'page' : undefined}>
-            <Icon />
-            <span>{tr(label)}</span>
-            {id === 'overview' && available > 0 && <b>{available}</b>}
-          </a>
-        ))}
+      <header className="mobile top">
         <button
+          className="icon menu-trigger"
+          aria-label={tr('Menü öffnen')}
           onClick={() => menu(true)}
           aria-expanded={drawer}
-          aria-current={moreActive ? 'page' : undefined}
+          aria-controls="app-drawer"
+          aria-haspopup="dialog"
         >
-          <Ellipsis />
-          <span>{tr('Mehr')}</span>
+          <Menu />
         </button>
-      </nav>
+        <a href="#overview" aria-label={tr('Übersicht')}>
+          <Logo />
+        </a>
+        <button
+          className="mobile-user"
+          aria-label={tr('Konto und Einstellungen')}
+          aria-haspopup="dialog"
+          onClick={account}
+        >
+          {avatar}
+        </button>
+      </header>
       <dialog
-        aria-label={tr('Weitere Seiten und Konto')}
-        className="more-menu"
+        id="app-drawer"
+        aria-label={tr('Hauptmenü')}
+        className="app-drawer"
         ref={nav}
         onCancel={() => menu(false)}
         onClick={(e) => {
           if (e.target === nav.current) menu(false)
         }}
       >
-        {drawer && (
-          <div>
-            <header>
-              <h2>{tr('Mehr')}</h2>
-              <button className="icon" onClick={() => menu(false)} aria-label={tr('Menü schließen')}>
-                <X />
-              </button>
-            </header>
-            <nav aria-label={tr('Weitere Seiten')}>
-              {visible.slice(4).map(([id, label, Icon]) => (
-                <a
-                  href={'#' + id}
-                  key={id}
-                  onClick={() => menu(false)}
-                  aria-current={current[0] === id ? 'page' : undefined}
-                >
-                  <Icon />
-                  {tr(label)}
-                </a>
-              ))}
-            </nav>
-            <Preferences />
-            <div className="inline">
-              <span className="avatar">{user.name[0].toUpperCase()}</span>
-              <strong className="grow">
-                {user.name}
-                <small>{admin ? 'Administrator' : tr('Lesezugriff')}</small>
-              </strong>
-              <button
-                className="icon"
-                aria-label={tr('Passwort ändern')}
-                onClick={() => {
-                  menu(false)
-                  open({ kind: 'password' })
-                }}
-              >
-                <KeyRound />
-              </button>
-              <button
-                className="icon"
-                aria-label={tr('Abmelden')}
-                onClick={() => api('logout', {}).then(reset).catch(fail)}
-              >
-                <LogOut />
-              </button>
-            </div>
-          </div>
-        )}
+        {drawer && side}
       </dialog>
       <main className="workspace">
         <div>

@@ -230,52 +230,57 @@ export function Rules() {
           {tr('Neue Regel')}
         </button>
       </header>
-      <div className="panel listrow default-rule">
-        <span className="metric-icon green">
-          <Timer />
-        </span>
-        <div className="grow">
-          <h3>{tr('Standardintervall')}</h3>
-          <p>
-            {scheduleLabel(settings.defaults)} {tr('· Für Container ohne passende Regel')}
-          </p>
+      <section className="panel rule-defaults">
+        <div className="listrow default-rule">
+          <span className="metric-icon green">
+            <Timer />
+          </span>
+          <div className="grow">
+            <h3>{tr('Standardintervall')}</h3>
+            <p>
+              {scheduleLabel(settings.defaults)} {tr('· Für Container ohne passende Regel')}
+            </p>
+          </div>
+          <UpdateMode policy={settings.defaults} />
+          <button
+            className="icon"
+            aria-label={tr('Standardintervall ändern')}
+            onClick={() => open({ kind: 'rule', rule: 'default' })}
+          >
+            <Pencil />
+          </button>
         </div>
-        <UpdateMode policy={settings.defaults} />
-        <button
-          className="icon"
-          aria-label={tr('Standardintervall ändern')}
-          onClick={() => open({ kind: 'rule', rule: 'default' })}
-        >
-          <Pencil />
-        </button>
-      </div>
-      <label className="panel listrow switch running">
-        <span className="metric-icon blue">
-          <CirclePlay />
-        </span>
-        <span className="grow">
-          {tr('Auto-Updates nur für laufende Container')}
-          <small>
-            {tr(
-              'Gestoppte Container kannst du weiterhin manuell aktualisieren. Sie bleiben dabei gestoppt.',
-            )}
-          </small>
-        </span>
-        <input
-          type="checkbox"
-          checked={settings.runningOnly}
-          onChange={(e) => {
-            const runningOnly = e.target.checked
-            save({ ...settings, runningOnly }).catch(fail)
-          }}
-        />
-      </label>
-      <p className="help">
-        <Info />
-        {tr('Vorrang haben einzelne Container, danach Gruppen')}
-        {data.folderView.folders.length > 0 && tr(', Unraid-Ordner')}{' '}
-        {tr('und zuletzt Namensregeln. Innerhalb einer Kategorie gilt der erste Treffer.')}
-      </p>
+        <label className="listrow switch running">
+          <span className="metric-icon blue">
+            <CirclePlay />
+          </span>
+          <span className="grow">
+            {tr('Auto-Updates nur für laufende Container')}
+            <small>
+              {tr(
+                'Gestoppte Container kannst du weiterhin manuell aktualisieren. Sie bleiben dabei gestoppt.',
+              )}
+            </small>
+          </span>
+          <input
+            type="checkbox"
+            checked={settings.runningOnly}
+            onChange={(e) => {
+              const runningOnly = e.target.checked
+              save({ ...settings, runningOnly }).catch(fail)
+            }}
+          />
+        </label>
+      </section>
+      <details className="rule-order">
+        <summary>{tr('Welche Regel hat Vorrang?')}</summary>
+        <p className="help">
+          <Info />
+          {tr('Vorrang haben einzelne Container, danach Gruppen')}
+          {data.folderView.folders.length > 0 && tr(', Unraid-Ordner')}{' '}
+          {tr('und zuletzt Namensregeln. Innerhalb einer Kategorie gilt der erste Treffer.')}
+        </p>
+      </details>
       {kinds.map(([kind, title, Icon]) => {
         if (kind === 'folder') return <FolderRules key={kind} />
         const list = settings.rules.filter((r) => r.kind === kind)

@@ -117,8 +117,7 @@ img {
 h1,
 h2,
 h3,
-.brand,
-.metric strong {
+.brand {
   font-family: Manrope, Inter, sans-serif;
   font-weight: 800;
   line-height: 1.28;
@@ -233,6 +232,8 @@ aside {
   height: 100%;
   overflow: auto;
   padding: 0 17px;
+  gap: 0;
+  overscroll-behavior: contain;
 }
 .top {
   display: flex;
@@ -240,7 +241,7 @@ aside {
   justify-content: space-between;
 }
 .side .top {
-  padding: 27px 8px 0;
+  padding: 24px 8px 0;
 }
 .brand {
   font-size: 26px;
@@ -262,7 +263,7 @@ nav p {
   letter-spacing: 0.11em;
   font-size: 10.5px;
   font-weight: 720;
-  margin: 34px 14px 12px;
+  margin: 26px 13px 10px;
   color: var(--muted);
 }
 nav a {
@@ -272,7 +273,7 @@ nav a {
   width: 100%;
   font-size: 13.5px;
   border-radius: 11px;
-  min-height: 45px;
+  min-height: 43px;
   color: var(--muted);
   margin: 2px 0;
   font-weight: 550;
@@ -282,7 +283,7 @@ nav a svg {
   height: 20px;
 }
 nav a:hover,
-.profile button:hover {
+.profile:hover {
   background: var(--soft);
 }
 nav a[aria-current] {
@@ -308,10 +309,10 @@ nav a[aria-current] b {
 }
 .bottom {
   margin-top: auto;
-  padding-top: 42px;
+  padding-top: 26px;
 }
 .connection,
-.profile button,
+.profile,
 .inline,
 dt,
 .acts,
@@ -437,20 +438,22 @@ label.language {
   box-shadow: 0 1px 4px #1e395424;
 }
 .profile {
-  position: relative;
-  margin: 20px 0 15px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-.profile button {
   width: 100%;
-  border-radius: 10px;
+  border-radius: 12px;
   justify-content: flex-start;
   text-align: left;
-  padding: 9px;
+  padding: 10px;
   font-size: 13px;
+  margin-bottom: 16px;
+  background: var(--soft);
+}
+.profile strong,
+.account-user strong {
+  display: block;
+  overflow-wrap: anywhere;
 }
 .avatar {
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   background: var(--blue-bg);
@@ -465,12 +468,89 @@ label.language {
   width: 16px;
   color: var(--muted);
 }
-.account {
-  position: absolute;
-  bottom: 100%;
-  width: 100%;
-  padding: 6px;
-  box-shadow: var(--shadow);
+.account-user {
+  gap: 12px;
+}
+.account-user + .preferences {
+  border-block: 1px solid var(--line);
+  padding-block: 18px;
+  gap: 16px;
+}
+.account-user + .preferences .theme button {
+  flex: 1;
+  min-height: 40px;
+}
+.account-user + .preferences .theme button span {
+  display: inline;
+}
+.account-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.account-actions button {
+  min-height: 44px;
+}
+.account-actions .textbtn {
+  color: var(--red);
+}
+.app-drawer {
+  margin: 0;
+  max-height: 100dvh;
+  height: 100dvh;
+  width: min(340px, calc(100vw - 42px));
+  border-radius: 0 20px 20px 0;
+  overflow: hidden;
+}
+.app-drawer .side {
+  padding: 0 16px env(safe-area-inset-bottom);
+}
+.app-drawer .top {
+  padding: 12px 0 12px 9px;
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 1;
+  border-bottom: 1px solid var(--line);
+}
+.app-drawer nav a {
+  font-size: 15px;
+  min-height: 47px;
+  gap: 14px;
+}
+.app-drawer nav p {
+  margin: 20px 13px 6px;
+}
+.app-drawer .bottom {
+  padding-top: 22px;
+}
+.app-drawer .connection {
+  margin-bottom: 14px;
+}
+@media (max-height: 740px) {
+  .app-drawer nav a {
+    min-height: 44px;
+    margin-block: 0;
+  }
+  .app-drawer nav p {
+    margin-block: 10px 4px;
+  }
+  .app-drawer .top {
+    padding-block: 7px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-drawer[open] {
+    animation: slide-in 0.18s ease-out;
+  }
+  @keyframes slide-in {
+    from {
+      transform: translateX(-100%);
+    }
+  }
 }
 .workspace {
   margin-left: var(--sidebar);
@@ -497,45 +577,6 @@ footer {
 .page-title p {
   margin-top: 7px;
   font-size: 13px;
-}
-.metrics {
-  display: grid;
-  grid-template-columns: 1.23fr repeat(3, 1fr);
-  gap: 18px;
-  margin-bottom: 26px;
-}
-.metric {
-  position: relative;
-  display: flex;
-  justify-content: space-between;
-  text-align: left;
-  padding: 23px;
-  min-height: 134px;
-  min-width: 0;
-  isolation: isolate;
-}
-.metric:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  box-shadow: 0 4px 10px #0e294208;
-}
-.metric[aria-pressed='true']:not(.ocean) {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-.metric-text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  color: var(--muted);
-  font-weight: 575;
-  gap: 4px;
-}
-.metric-text strong {
-  font-size: 38px;
-  line-height: 1.15;
-  letter-spacing: -0.055em;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
 }
 .metric-icon,
 .mark {
@@ -569,35 +610,6 @@ footer {
   background: var(--bg);
   color: var(--muted);
 }
-.ocean {
-  background: linear-gradient(112deg, var(--oceana), var(--oceanb));
-  border-color: color-mix(in srgb, var(--accent) 12%, var(--oceana));
-  padding-block: 18px;
-}
-.ocean .metric-text {
-  color: var(--text);
-}
-.ocean small {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent);
-  font-weight: 620;
-}
-.ocean .dot {
-  width: 7px;
-  height: 7px;
-}
-.ocean .otter {
-  position: absolute;
-  width: 49%;
-  max-width: 152px;
-  bottom: -17%;
-  right: 3.5%;
-  z-index: -1;
-  transform: rotate(5deg);
-  filter: drop-shadow(0 5px 5px #16564f1c);
-}
 .ocean:before,
 .ocean:after {
   content: '';
@@ -616,20 +628,6 @@ footer {
   left: 15%;
   top: 77%;
   transform: rotate(-12deg);
-}
-.bubbles {
-  position: absolute;
-  right: 9%;
-  top: 18%;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #ffffffa8;
-  box-shadow:
-    -8px -13px 0 -2px #ffffffd6,
-    -110px 16px 0 2px #ffffff8a,
-    -121px 5px 0 -1px #ffffffa6,
-    -126px 28px 0 -2px #fff;
 }
 .toolbar {
   padding: 19px 24px;
@@ -680,6 +678,9 @@ footer {
 .filters label {
   flex: 1;
 }
+.history-filter {
+  display: none;
+}
 .history-filters {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 235px 186px;
@@ -718,7 +719,22 @@ footer {
 }
 @media (max-width: 570px) {
   .history-filters {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 9px;
+  }
+  .history-filters .search {
+    grid-column: auto;
+  }
+  .history-filter {
+    display: inline-flex;
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+  .history-filters select {
+    grid-column: 1/-1;
+  }
+  .history-filters:not(.expanded) select {
+    display: none;
   }
   .history-navigation {
     padding-inline: 15px;
@@ -727,29 +743,6 @@ footer {
   .history-navigation .textbtn {
     padding: 0;
   }
-}
-.row {
-  display: grid;
-  grid-template-columns:
-    minmax(0, 2.35fr) minmax(148px, 1.24fr) minmax(128px, 1.05fr) minmax(104px, 0.88fr)
-    113px;
-  gap: 14px;
-  align-items: center;
-  padding: 15px 24px;
-  border-top: 1px solid var(--line);
-}
-.heading {
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 580;
-  background: var(--soft);
-  padding-block: 12px;
-}
-.heading span:last-child {
-  text-align: right;
-}
-.item:hover {
-  background: color-mix(in srgb, var(--soft) 66%, transparent);
 }
 .identity {
   display: flex;
@@ -807,17 +800,13 @@ footer {
   gap: 3px;
 }
 .names strong,
-.names small,
-.interval small {
+.names small {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .identity:hover strong {
   color: var(--accent);
-}
-.status {
-  justify-self: start;
 }
 .badge {
   white-space: nowrap;
@@ -834,30 +823,6 @@ footer {
   height: 15px;
   stroke-width: 2.2;
 }
-.interval {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  font-size: 13px;
-}
-.interval span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 540;
-}
-.interval svg {
-  width: 15px;
-  height: 15px;
-  color: var(--muted);
-}
-.interval small {
-  padding-left: 22px;
-}
-.last {
-  font-size: 13px;
-  color: var(--muted);
-}
 .acts {
   justify-content: flex-end;
   gap: 3px;
@@ -865,9 +830,6 @@ footer {
 .acts .icon svg {
   width: 17px;
   height: 17px;
-}
-.acts .more {
-  width: 25px;
 }
 .empty {
   text-align: center;
@@ -1069,9 +1031,6 @@ dialog > div {
 .summary div {
   overflow-wrap: anywhere;
   min-width: 0;
-}
-.modal-title .icon {
-  margin-right: -6px;
 }
 form,
 label,
@@ -1332,13 +1291,6 @@ footer .secondary {
   min-height: 44px;
 }
 @media (min-width: 1450px) {
-  .row {
-    grid-template-columns: minmax(0, 2fr) 1.15fr 1fr 1fr 118px;
-  }
-  .metric {
-    min-height: 148px;
-    padding: 27px;
-  }
   .metric-icon {
     height: 56px;
     width: 56px;
@@ -1347,16 +1299,6 @@ footer .secondary {
   .metric-icon svg {
     width: 29px;
     height: 29px;
-  }
-  .metric-text {
-    font-size: 15px;
-  }
-  .ocean .otter {
-    bottom: -12%;
-    right: 5%;
-  }
-  .ocean {
-    padding-block: 22px;
   }
 }
 @media (max-width: 1240px) {
@@ -1373,11 +1315,9 @@ footer .secondary {
   .workspace {
     padding: 26px;
   }
-  .metrics,
   .services {
     gap: 12px;
   }
-  .metric,
   .services button {
     padding: 17px;
   }
@@ -1390,11 +1330,6 @@ footer .secondary {
     width: 22px;
     height: 22px;
   }
-  .row {
-    padding-inline: 17px;
-    gap: 10px;
-    grid-template-columns: minmax(0, 1.9fr) 141px 124px 101px 102px;
-  }
   .toolbar,
   .listrow {
     padding-inline: 17px;
@@ -1406,10 +1341,6 @@ footer .secondary {
   .badge {
     font-size: 11.5px;
   }
-  .ocean .otter {
-    bottom: -8%;
-    right: 0;
-  }
 }
 @media (max-width: 1080px) {
   aside {
@@ -1419,10 +1350,39 @@ footer .secondary {
     display: flex !important;
   }
   .mobile.top {
+    position: sticky;
+    top: 0;
+    z-index: 5;
     height: 65px;
     background: var(--surface);
     border-bottom: 1px solid var(--line);
     padding: 0 22px;
+  }
+  .mobile.top button {
+    width: 44px;
+    height: 44px;
+  }
+  .mobile.top .menu-trigger {
+    color: var(--text);
+    margin-left: -7px;
+  }
+  .menu-trigger svg {
+    width: 23px;
+    height: 23px;
+  }
+  .mobile-user {
+    margin-right: -5px;
+  }
+  .mobile-user .avatar {
+    width: 33px;
+    height: 33px;
+    font-size: 14px;
+  }
+  .mobile.top a {
+    height: 48px;
+  }
+  html {
+    scroll-padding-top: 72px;
   }
   .brand {
     font-size: 23px;
@@ -1445,9 +1405,6 @@ footer .secondary {
   .acts .icon {
     width: 34px;
   }
-  .acts .more {
-    width: 24px;
-  }
   input,
   select,
   .search input {
@@ -1457,26 +1414,6 @@ footer .secondary {
 @media (max-width: 850px) {
   .workspace {
     padding: 20px;
-  }
-  .row {
-    grid-template-columns: minmax(0, 1fr) 139px 126px 104px;
-  }
-  .last,
-  .heading span:nth-child(4) {
-    display: none;
-  }
-  .metrics {
-    grid-template-columns: 1.3fr repeat(3, 1fr);
-  }
-  .metric {
-    min-height: 116px;
-    padding: 14px;
-  }
-  .metric-text {
-    font-size: 13px;
-  }
-  .metric-text strong {
-    font-size: 32px;
   }
   .metric-icon {
     width: 33px;
@@ -1499,7 +1436,7 @@ footer .secondary {
     padding: 21px 15px 40px;
   }
   .mobile.top {
-    padding: 0 13px 0 16px;
+    padding: 0 16px;
     height: 61px;
   }
   .brand {
@@ -1536,26 +1473,6 @@ footer .secondary {
   .page-title .primary svg {
     width: 16px;
   }
-  .metrics {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-bottom: 18px;
-  }
-  .metric {
-    min-height: 94px;
-    padding: 14px 16px;
-    border-radius: 15px;
-  }
-  .metric-text {
-    font-size: 13px;
-    gap: 3px;
-  }
-  .metric-text strong {
-    font-size: 30px;
-  }
-  .metric-text small {
-    font-size: 11px;
-  }
   .metric-icon {
     width: 37px;
     height: 37px;
@@ -1565,25 +1482,9 @@ footer .secondary {
     width: 20px;
     height: 20px;
   }
-  .ocean {
-    padding-block: 10px;
-  }
-  .ocean .otter {
-    width: 50%;
-    max-width: 107px;
-    bottom: -13%;
-    right: 2%;
-  }
-  .bubbles {
-    display: none;
-  }
   .toolbar {
     padding: 16px 15px;
     gap: 12px;
-  }
-  .inventory .toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
   }
   .tools .search {
     width: auto;
@@ -1602,17 +1503,6 @@ footer .secondary {
     gap: 10px;
     padding: 0 16px 12px;
   }
-  .heading {
-    display: none;
-  }
-  .row.item {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: 'name name name' 'status status acts' 'interval last last';
-    row-gap: 10px;
-    column-gap: 8px;
-    padding: 17px 15px 15px;
-  }
   .identity {
     grid-area: name;
     font-size: 14px;
@@ -1625,19 +1515,10 @@ footer .secondary {
   .names {
     gap: 2px;
   }
-  .status {
-    grid-area: status;
-    min-height: 40px;
-  }
   .badge {
     font-size: 12px;
   }
-  .item .acts {
-    grid-area: acts;
-    gap: 4px;
-  }
   .acts .icon,
-  .acts .more,
   .icon {
     width: 42px;
     height: 42px;
@@ -1648,28 +1529,6 @@ footer .secondary {
   }
   .acts .icon:not(.update) {
     background: var(--soft);
-  }
-  .item .interval {
-    grid-area: interval;
-    display: flex;
-    font-size: 12px;
-    color: var(--muted);
-    white-space: nowrap;
-  }
-  .interval small {
-    display: none;
-  }
-  .last {
-    grid-area: last;
-    display: block;
-    font-size: 12px;
-    text-align: right;
-  }
-  .last:before {
-    content: 'Geprüft · ';
-  }
-  .last:lang(en):before {
-    content: 'Checked · ';
   }
   .listrow {
     padding: 15px;
@@ -1726,6 +1585,14 @@ footer .secondary {
   .login h1 {
     font-size: 22px;
   }
+  dialog:not(.app-drawer) .modal-title {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface);
+    margin: -17px -17px -7px;
+    padding: 12px 17px 7px;
+  }
   dialog > div {
     padding: 17px;
     gap: 15px;
@@ -1765,22 +1632,11 @@ footer .secondary {
     padding: 0 10px;
     font-size: 12px;
   }
-  .metric {
-    padding-inline: 12px;
-  }
   .metric-icon {
     width: 31px;
     height: 31px;
   }
-  .ocean .otter {
-    right: -2%;
-    bottom: -5%;
-  }
-  .row.item {
-    padding-inline: 12px;
-  }
-  .acts .icon,
-  .acts .more {
+  .acts .icon {
     width: 39px;
   }
   .badge {
@@ -1801,8 +1657,17 @@ footer .secondary {
   }
 }
 
+.rule-order {
+  margin: 14px 0 20px;
+}
+.rule-order summary {
+  min-height: 34px;
+  align-content: center;
+}
+.rule-order .help {
+  padding-block: 8px;
+}
 .running {
-  margin-top: 14px;
   cursor: pointer;
 }
 .running .grow {
@@ -1820,12 +1685,6 @@ footer .secondary {
   }
   .running small {
     font-size: 12px;
-  }
-  .item .interval span {
-    font-size: 11.5px;
-  }
-  .item .interval .lucide-lock-keyhole {
-    color: var(--muted);
   }
 }
 
@@ -2037,4 +1896,19 @@ footer .secondary {
 }
 .folder-filter .icon {
   color: inherit;
+}
+
+@media (max-width: 355px) {
+  .services button {
+    padding: 10px 7px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .services button .mark {
+    width: 27px;
+    height: 27px;
+  }
+  .services button > svg {
+    width: 15px;
+  }
 }

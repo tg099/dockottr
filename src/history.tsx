@@ -2,6 +2,7 @@ import { tr, locale, language, msg } from './language.ts'
 import { useEffect, useState } from 'react'
 import {
   Trash2,
+  SlidersHorizontal,
   CheckCircle2,
   AlertCircle,
   Info,
@@ -51,6 +52,7 @@ export function EventContent({ event }: { event: EventItem }) {
 export function HistoryView() {
   const { data, admin, open, run } = useApp()
   const [query, setQuery] = useState('')
+  const [showFilters, setShowFilters] = useState(false)
   const [filter, setFilter] = useState<HistoryFilter>('all')
   const [hours, setHours] = useState(0)
   const [page, setPage] = useState(1)
@@ -109,10 +111,9 @@ export function HistoryView() {
               : tr('Lade Verlauf …')}
           </p>
         </div>
-        {admin && (
+        {admin && !!result?.total && (
           <button
             className="secondary clear-history"
-            disabled={!result?.total}
             onClick={() =>
               open({
                 kind: 'confirm',
@@ -133,7 +134,7 @@ export function HistoryView() {
         )}
       </header>
       <section className="panel">
-        <div className="toolbar history-filters">
+        <div className={'toolbar history-filters' + (showFilters ? ' expanded' : '')}>
           <div className="search">
             <Search />
             <input
@@ -148,6 +149,16 @@ export function HistoryView() {
               }}
             />
           </div>
+          <button
+            className={
+              'secondary history-filter ' + (showFilters || filter !== 'all' || hours ? 'chosen' : '')
+            }
+            aria-expanded={showFilters}
+            onClick={() => setShowFilters(!showFilters)}
+          >
+            <SlidersHorizontal />
+            Filter
+          </button>
           <select
             aria-label={tr('Ereignisart')}
             value={filter}

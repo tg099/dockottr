@@ -50,6 +50,7 @@ import {
   type PublicChannel,
 } from '../shared.ts'
 export type Editor =
+  | { kind: 'account'; logout: () => Promise<void> }
   | { kind: 'install'; app: AppId }
   | { kind: 'update-all'; targets: Container[] }
   | { kind: 'rule'; rule: Rule | 'default' }
@@ -339,11 +340,13 @@ export function Modal({ title, children }: { title: string; children: ReactNode 
 export function Password({
   label = tr('Passwort'),
   name = 'password',
+  minimum = minPasswordLength,
   current = false,
   optional = false,
 }: {
   label?: string
   name?: string
+  minimum?: number
   current?: boolean
   optional?: boolean
 }) {
@@ -356,11 +359,9 @@ export function Password({
           name={name}
           type={show ? 'text' : 'password'}
           required={!optional}
-          minLength={current ? 1 : minPasswordLength}
+          minLength={current ? 1 : minimum}
           maxLength={256}
-          placeholder={
-            current ? tr('Passwort eingeben') : tr('Mindestens {} Zeichen', minPasswordLength)
-          }
+          placeholder={current ? tr('Passwort eingeben') : tr('Mindestens {} Zeichen', minimum)}
           autoComplete={current ? 'current-password' : 'new-password'}
         />
         <button

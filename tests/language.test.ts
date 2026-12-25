@@ -21,6 +21,12 @@ test('English status, setup and history messages preserve names and identifiers'
       'Bitte mindestens 8 Zeichen für das Passwort verwenden.',
       'Use at least 8 characters for the password.',
     ],
+    ['Nginx Proxy Manager ist bereits vorhanden.', 'Nginx Proxy Manager already exists.'],
+    [
+      'Technitium DNS Server · Richte Admin-Konto ein',
+      'Technitium DNS Server · Setting up the admin account',
+    ],
+    ['DDNS Updater · Schreibe DNS-Konfiguration', 'DDNS Updater · Writing DNS configuration'],
     ['Port 2283 ist bereits belegt.', 'Port 2283 is already in use.'],
     ['Immich · Lade Image 2 von 4 · immich-db', 'Immich · Pulling image 2 of 4 · immich-db'],
     ['Prüfe 2 von 6 · 1 vorgemerkt', 'Checking 2 of 6 · 1 queued'],

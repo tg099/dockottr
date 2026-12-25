@@ -190,8 +190,78 @@ export type HistoryPage = {
 export const storeApps = {
   nextcloud: { name: 'Nextcloud', port: 8081, internal: 80 },
   immich: { name: 'Immich', port: 2283, internal: 2283 },
+  'nginx-proxy-manager': { name: 'Nginx Proxy Manager', port: 8181, internal: 81 },
+  vaultwarden: { name: 'Vaultwarden', port: 8082, internal: 80 },
+  homeassistant: { name: 'Home Assistant', port: 8123, internal: 8123 },
+  openspeedtest: { name: 'OpenSpeedTest', port: 3000, internal: 3000 },
+  'ddns-updater': { name: 'DDNS Updater', port: 8000, internal: 8000 },
+  technitium: { name: 'Technitium DNS Server', port: 5380, internal: 5380 },
 }
 export type AppId = keyof typeof storeApps
+export const dnsProviders = {
+  cloudflare: 'Cloudflare',
+  duckdns: 'DuckDNS',
+  strato: 'STRATO',
+  ionos: 'IONOS',
+  hetznercloud: 'Hetzner Cloud',
+  netcup: 'netcup',
+  noip: 'No-IP',
+  ipv64: 'IPv64',
+  desec: 'deSEC',
+}
+export type DnsProvider = keyof typeof dnsProviders
+export function validHostname(name: string) {
+  return (
+    name.length <= 253 &&
+    name.includes('.') &&
+    !/^([0-9]+\.)+[0-9]+$/.test(name) &&
+    name.split('.').every((part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(part))
+  )
+}
+export function vaultUrl(value: string) {
+  try {
+    const url = new URL(value)
+    return (
+      url.protocol === 'https:' &&
+      validHostname(url.hostname) &&
+      !url.username &&
+      !url.password &&
+      (value === url.origin || value === url.origin + '/')
+    )
+  } catch {
+    return false
+  }
+}
+export function storageKinds(app: AppId): (keyof AppStorage)[] {
+  if (app === 'openspeedtest') return []
+  return app === 'immich' || app === 'nextcloud' ? ['media', 'config', 'postgres'] : ['config']
+}
+export type AppPorts = { port: number } & (
+  | { app: 'nginx-proxy-manager'; httpPort: number; httpsPort: number }
+  | { app: 'technitium'; dnsPort: number }
+  | { app: Exclude<AppId, 'nginx-proxy-manager' | 'technitium'> }
+)
+export function appBindings(ports: AppPorts) {
+  const { app } = ports
+  const bindings = [{ internal: storeApps[app].internal, port: ports.port, protocol: 'tcp' }]
+  if (app === 'nginx-proxy-manager') {
+    bindings.push({ internal: 80, port: ports.httpPort, protocol: 'tcp' })
+    bindings.push({ internal: 443, port: ports.httpsPort, protocol: 'tcp' })
+  }
+  if (app === 'technitium') {
+    for (const protocol of ['tcp', 'udp']) bindings.push({ internal: 53, port: ports.dnsPort, protocol })
+  }
+  return bindings
+}
+export function portConflict(store: StoreState, ports: AppPorts) {
+  const seen = new Set<string>()
+  for (const { port, protocol } of appBindings(ports)) {
+    const key = port + '/' + protocol
+    const used = protocol === 'tcp' ? store.ports : store.udpPorts
+    if (seen.has(key) || used.includes(port)) return port
+    seen.add(key)
+  }
+}
 export type StoreDrive = {
   path: string
   filesystem: string
@@ -229,6 +299,7 @@ export function databaseDrive(drive: StoreDrive) {
 }
 export type StoreState = {
   ports: number[]
+  udpPorts: number[]
   root: string
   media: string
   roots: string[]
@@ -247,10 +318,13 @@ export type StoreState = {
   active?: AppId
   failure?: { app: AppId; message: string }
 }
-export function privateAddress(ip: string) {
+export function validIPv4(ip: string) {
   const octets = ip.split('.')
-  if (octets.length !== 4 || octets.some((s) => !/^(0|[1-9]\d{0,2})$/.test(s) || +s > 255)) return false
-  const [a, b] = octets.map(Number)
+  return octets.length === 4 && octets.every((s) => /^(0|[1-9]\d{0,2})$/.test(s) && +s <= 255)
+}
+export function privateAddress(ip: string) {
+  if (!validIPv4(ip)) return false
+  const [a, b] = ip.split('.').map(Number)
   return ip === '127.0.0.1' || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
 }
 export type Snapshot = {

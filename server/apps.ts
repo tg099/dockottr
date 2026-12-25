@@ -2,10 +2,14 @@ import { randomBytes } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import { z } from 'zod'
 import {
+  appBindings,
   databaseDrive,
+  portConflict,
+  storageKinds,
+  validHostname,
+  vaultUrl,
   minPasswordLength,
   privateAddress,
-  storageBase,
   storageTargets,
   storeApps,
   validFolder,
@@ -13,6 +17,9 @@ import {
   type StoreState,
 } from '../shared.ts'
 import type { Engine, Listed } from './docker.ts'
+import { checkDnsWeb, ddnsSchema, ddnsConfig, writeDnsConfig } from './ddns.ts'
+import { services, type Service, createOwner } from './templates.ts'
+import { isSelf } from './docker.ts'
 import { scanDrives } from './drives.ts'
 import { get, log, Problem, set } from './store.ts'
 
@@ -54,18 +61,21 @@ const options = {
     .optional(),
   address,
   port: z.int().min(1024).max(65535),
-  password: z
-    .string()
-    .min(minPasswordLength)
-    .max(256)
-    .regex(/^[^\0\r\n]+$/),
 }
+const password = z
+  .string()
+  .min(minPasswordLength)
+  .max(256)
+  .regex(/^[^\0\r\n]+$/)
+const email = z.email('Bitte eine gültige E-Mail-Adresse eingeben.').max(254)
+const single = { ...options, storage: z.strictObject({ config: target.optional() }).optional() }
+const listener = z.int().min(1024).max(65535)
 export const installSchema = z.discriminatedUnion('app', [
   z.strictObject({
     ...options,
     app: z.literal('nextcloud'),
     // The image passes the password as a separate argument to occ maintenance:install.
-    password: options.password.refine(
+    password: password.refine(
       (value) => !value.startsWith('-'),
       'Bitte für Nextcloud ein Passwort wählen, das nicht mit einem Bindestrich beginnt.',
     ),
@@ -80,13 +90,66 @@ export const installSchema = z.discriminatedUnion('app', [
   z.strictObject({
     ...options,
     app: z.literal('immich'),
-    account: z.email('Bitte eine gültige E-Mail-Adresse eingeben.').max(254),
+    account: email,
+    password,
+  }),
+  z.strictObject({
+    ...single,
+    app: z.literal('nginx-proxy-manager'),
+    account: email,
+    password: password.refine(
+      (value) => Buffer.byteLength(value) <= 72,
+      'Bitte maximal 72 Bytes für das Proxy-Passwort verwenden.',
+    ),
+    httpPort: z.union([z.literal(80), listener]),
+    httpsPort: z.union([z.literal(443), listener]),
+  }),
+  z.strictObject({
+    ...single,
+    app: z.literal('vaultwarden'),
+    domain: z.string().max(300).refine(vaultUrl, 'Bitte eine HTTPS-Adresse ohne Pfad angeben.'),
+    password: password.refine(
+      (value) => value.length >= 12 && value.trim() === value,
+      'Bitte mindestens 12 Zeichen ohne äußere Leerzeichen verwenden.',
+    ),
+  }),
+  z.strictObject({
+    ...single,
+    app: z.literal('homeassistant'),
+    account: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/),
+    password,
+    language: z.enum(['de', 'en']).default('en'),
+  }),
+  z.strictObject({
+    ...options,
+    app: z.literal('openspeedtest'),
+    storage: z.strictObject({}).optional(),
+  }),
+  z.strictObject({
+    ...single,
+    app: z.literal('ddns-updater'),
+    ddns: ddnsSchema,
+  }),
+  z.strictObject({
+    ...single,
+    app: z.literal('technitium'),
+    password,
+    domain: z.string().trim().toLowerCase().refine(validHostname),
+    dnsPort: z.union([z.literal(53), listener]),
+    forwarders: z.array(z.ipv4()).max(4).optional(),
   }),
 ])
 export type AppInstall = z.infer<typeof installSchema>
 const appLabel = 'io.dockottr.app'
+const vaultLabel = 'io.dockottr.vault-url'
 const installLabel = 'io.dockottr.install'
-const repositories = {
+const repositories: Record<AppId, RegExp> = {
+  'nginx-proxy-manager': /^(?:jc21|nginxproxymanager)\/nginx-proxy-manager$/,
+  vaultwarden: /^(?:vaultwarden\/server|dani-garcia\/vaultwarden)$/,
+  homeassistant: /^(?:home-assistant|homeassistant|linuxserver)\/home-?assistant$/,
+  openspeedtest: /^openspeedtest\/latest$/,
+  'ddns-updater': /^(?:qdm12|qmcgaw)\/ddns-updater$/,
+  technitium: /^technitium\/dns-server$/,
   nextcloud: /^(?:nextcloud|nextcloud\/(?:all-in-one|aio-nextcloud)|linuxserver\/nextcloud)$/,
   immich: /^(?:immich-app\/immich-server|imagegenius\/immich)$/,
 }
@@ -105,9 +168,11 @@ export function inventory(all: Listed[]): StoreState {
   const extra = (process.env.STORE_DRIVES ?? '').split(':').map((path) => normalize(path.trim()))
   const roots = [...new Set([root, media, ...extra].filter(validRoot))]
   const ports = new Set<number>()
+  const udpPorts = new Set<number>()
   for (const c of all)
     for (const p of c.Ports ?? []) {
       if (p.PublicPort && p.Type === 'tcp') ports.add(p.PublicPort)
+      if (p.PublicPort && p.Type === 'udp') udpPorts.add(p.PublicPort)
     }
   const existing: StoreState['existing'] = {}
   for (const app of Object.keys(storeApps) as AppId[]) {
@@ -116,9 +181,14 @@ export function inventory(all: Listed[]): StoreState {
     const found = main || managed[0] || all.find((c) => matches(c, app))
     if (!found) continue
     const port = main?.Ports?.find((p) => p.Type === 'tcp' && p.PrivatePort === storeApps[app].internal)
+    const vault = main?.Labels?.[vaultLabel]
     const url =
       main?.State === 'running' && port?.IP && privateAddress(port.IP) && port.PublicPort
-        ? 'http://' + port.IP + ':' + port.PublicPort
+        ? app === 'vaultwarden'
+          ? vault && vaultUrl(vault)
+            ? vault
+            : undefined
+          : 'http://' + port.IP + ':' + port.PublicPort
         : undefined
     existing[app] = { name: found.Names[0].slice(1), managed: !!main, url }
     // Report the actual generated directories and volume names for this installation only.
@@ -137,17 +207,18 @@ export function inventory(all: Listed[]): StoreState {
         )
     }
   }
-  return { root, media, roots, ports: [...ports], existing }
+  return { root, media, roots, ports: [...ports], udpPorts: [...udpPorts], existing }
 }
 export function checkInstall(state: StoreState, input: AppInstall) {
   if (state.existing[input.app])
     throw new Problem(storeApps[input.app].name + ' ist bereits vorhanden.', 409)
-  if (state.ports.includes(input.port))
-    throw new Problem('Port ' + input.port + ' ist bereits belegt.', 409)
-  for (const dir of [state.root, state.media])
+  const conflict = portConflict(state, input)
+  if (conflict) throw new Problem('Port ' + conflict + ' ist bereits belegt.', 409)
+  const defaults = storageTargets(state)
+  for (const dir of storageKinds(input.app).map((kind) => defaults[kind].root))
     if (dir && !validRoot(dir))
       throw new Problem('Bitte STORE_ROOT und STORE_MEDIA_ROOT auf dem Server prüfen.')
-  for (const [kind, target] of Object.entries(storageTargets(state, input.storage))) {
+  for (const [kind, target] of selectedStorage(state, input)) {
     if (!target.root) continue
     const drive = state.drives?.find((d) => d.path === target.root)
     if (kind === 'postgres' && (!drive || !databaseDrive(drive)))
@@ -159,87 +230,21 @@ export function checkInstall(state: StoreState, input: AppInstall) {
   }
 }
 
+function selectedStorage(state: StoreState, input: AppInstall) {
+  const targets = storageTargets(state, input.storage)
+  return storageKinds(input.app).map((kind) => [kind, targets[kind]] as const)
+}
+
 // A browser can select an approved base, never a Docker bind specification.
 // Recheck live mounts after image downloads before creating any app resources.
 async function installStorage(api: Engine, rows: Listed[], input: AppInstall) {
   const state = inventory(rows)
-  const selected = Object.entries(storageTargets(state, input.storage))
+  const selected = selectedStorage(state, input)
     .filter(([kind, value]) => value.root && (kind === 'postgres' || !state.roots.includes(value.root)))
     .map(([, { root, folder }]) => ({ root, folder: folder ? folder + '/' + input.app : input.app }))
   if (selected.length) state.drives = await scanDrives(api, rows, selected)
   checkInstall(state, input)
   return state
-}
-
-type Service = {
-  name: string
-  image: string
-  env?: string[]
-  binds?: string[]
-  probe?: string[]
-  shm?: number
-}
-function services({ app, storage }: AppInstall, state: StoreState, key: string) {
-  const password = randomBytes(32).toString('hex')
-  const photos = app === 'immich'
-  const db = app + '-db'
-  const cache = app + '-redis'
-  const dbEnv = ['POSTGRES_USER=postgres', 'POSTGRES_DB=' + app, 'POSTGRES_PASSWORD=' + password]
-  const targets = storageTargets(state, storage)
-  const config = storageBase(targets.config)
-  const media = storageBase(targets.media)
-  const postgres = storageBase(targets.postgres)
-  const volume = (name: string, dest: string, root = config) =>
-    (root ? root + '/' + app + '/' + key + '/' + name : 'dockottr-' + app + '-' + key + '-' + name) +
-    ':' +
-    dest
-  const dependencies: Service[] = [
-    {
-      name: db,
-      image: photos ? 'ghcr.io/immich-app/postgres:19-vectorchord1.5.0' : 'postgres:17-alpine',
-      env: [...dbEnv, 'POSTGRES_INITDB_ARGS=--data-checksums'],
-      binds: [volume('postgres', photos ? '/var/lib/postgresql' : '/var/lib/postgresql/data', postgres)],
-      shm: 128 * 1024 * 1024,
-      probe: ['pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', app],
-    },
-    {
-      name: cache,
-      image: photos ? 'valkey/valkey:9-alpine' : 'redis:8-alpine',
-      binds: [volume('redis', '/data')],
-      probe: [photos ? 'valkey-cli' : 'redis-cli', 'ping'],
-    },
-  ]
-  if (photos)
-    dependencies.push({
-      name: 'immich-machine-learning',
-      image: 'ghcr.io/immich-app/immich-machine-learning:v4',
-      binds: [volume('models', '/cache')],
-    })
-  const web: Service = photos
-    ? {
-        name: app,
-        image: 'ghcr.io/immich-app/immich-server:v4',
-        env: [
-          'DB_HOSTNAME=' + db,
-          'DB_DATABASE_NAME=immich',
-          'DB_USERNAME=postgres',
-          'DB_PASSWORD=' + password,
-          'REDIS_HOSTNAME=' + cache,
-        ],
-        binds: [volume('library', '/data', media), volume('cache', '/cache')],
-      }
-    : {
-        name: app,
-        image: 'nextcloud:35-apache',
-        env: [...dbEnv, 'POSTGRES_HOST=' + db, 'REDIS_HOST=' + cache],
-        binds: [volume('html', '/var/www/html'), volume('files', '/var/www/html/data', media)],
-        probe: [
-          'php',
-          '-r',
-          'exit((json_decode(file_get_contents("http://localhost/status.php"), true)["installed"] ?? false) ? 0 : 1);',
-        ],
-      }
-  return { dependencies, web }
 }
 
 type Installation = { app: AppId; key: string; network: string; ids: string[]; creating?: string }
@@ -295,23 +300,13 @@ async function ready(api: Engine, id: string, name: string, once = false) {
   throw new Problem(name + ' · Zeitüberschreitung beim Start.')
 }
 
-// Only pass the initial admin password to short-lived containers.
-// No shell interpolation, published ports or persistent log driver during setup.
-const signUp = `
-fetch('http://127.0.0.1:2283/api/auth/admin-sign-up', {
-  method: 'POST', headers: {'Content-Type': 'application/json'},
-  body: process.env.ACCOUNT, signal: AbortSignal.timeout(30000)
-}).then(async r => process.exit(r.ok && (await r.json()).isAdmin === true ? 0 : 1))
-  .catch(() => process.exit(1))
-`
-
 export async function installApp(api: Engine, input: AppInstall, progress: (step: string) => void) {
   if (pending()) throw new Problem('Unterbrochene Installation prüfen. DockOttr neu starten.')
-  const { app, account, password, address, port } = input
+  const { app, address } = input
   const key = randomBytes(10).toString('hex')
   const initial = await api.list()
   const state = await installStorage(api, initial, input)
-  const { dependencies, web } = services(input, state, key)
+  const { dependencies, web } = await services(input, state, key)
   const all = [...dependencies, web]
   function checkNames(rows: Listed[]) {
     for (const service of all)
@@ -323,6 +318,11 @@ export async function installApp(api: Engine, input: AppInstall, progress: (step
     progress('Lade Image ' + (index + 1) + ' von ' + all.length + ' · ' + service.name)
     await api.pull(service.image)
   }
+  const helperImage = initial.find(isSelf)?.ImageID
+  if (app === 'ddns-updater' && !helperImage) {
+    progress('Lade Einrichtungshilfe')
+    await api.pull('node:24-alpine')
+  }
   progress('Prüfe Netzwerk und Port')
   const current = await api.list()
   const refreshed = await installStorage(api, current, input)
@@ -331,7 +331,11 @@ export async function installApp(api: Engine, input: AppInstall, progress: (step
   checkNames(current)
   const network = 'dockottr-' + app + '-' + key
   const labels = { [appLabel]: app, [installLabel]: key }
-  const { Id } = await api.createNetwork(network, labels)
+  const { Id } = await api.createNetwork(
+    network,
+    labels,
+    input.app === 'ddns-updater' && input.ddns.family !== 'ipv4',
+  )
   const job: Installation = { app, key, network: Id, ids: [] }
   async function start(name: string, config: object) {
     job.creating = name
@@ -343,21 +347,52 @@ export async function installApp(api: Engine, input: AppInstall, progress: (step
     await api.start(Id)
     return Id
   }
+  async function dnsHelper(task: 'config' | 'probe', container?: string) {
+    if (input.app !== 'ddns-updater') return
+    const helper = await start(network + '-' + task, {
+      Image: helperImage || 'node:24-alpine',
+      User: container ? '1000:1000' : '0:0',
+      Entrypoint: ['node', '--input-type=module', '-e', container ? checkDnsWeb : writeDnsConfig],
+      Env: container ? [] : ['SETTINGS=' + ddnsConfig(input.ddns)],
+      Labels: { ...labels, 'io.dockottr.helper': 'true', 'io.dockottr.self': 'false' },
+      Healthcheck: { Test: ['NONE'] },
+      HostConfig: {
+        NetworkMode: container ? 'container:' + container : 'none',
+        LogConfig: { Type: 'none' },
+        ReadonlyRootfs: true,
+        CapDrop: ['ALL'],
+        CapAdd: container ? [] : ['CHOWN'],
+        SecurityOpt: ['no-new-privileges:true'],
+        Binds: container ? [] : [web.binds![0].split(':')[0] + ':/seed'],
+      },
+    })
+    await ready(api, helper, 'DDNS Updater', true)
+    await api.discard(helper)
+  }
   async function launch(service: Service, setup = false) {
     const publish = !setup && service === web
-    const internal = storeApps[app].internal + '/tcp'
+    const bindings = publish ? appBindings(input) : []
+    const ports = bindings.map(
+      ({ internal, protocol, port }) =>
+        [internal + '/' + protocol, [{ HostIp: address, HostPort: String(port) }]] as const,
+    )
     const env = [...(service.env || [])]
     if (input.timeZone) env.push('TZ=' + input.timeZone)
-    if (setup && app === 'nextcloud')
+    if (setup && input.app === 'technitium') env.push('DNS_SERVER_ADMIN_PASSWORD=' + input.password)
+    if (setup && input.app === 'nextcloud')
       env.push(
-        'NEXTCLOUD_ADMIN_USER=' + account,
-        'NEXTCLOUD_ADMIN_PASSWORD=' + password,
+        'NEXTCLOUD_ADMIN_USER=' + input.account,
+        'NEXTCLOUD_ADMIN_PASSWORD=' + input.password,
         'NEXTCLOUD_TRUSTED_DOMAINS=' + address,
       )
     const id = await start(setup ? network + '-setup' : service.name, {
       Image: service.image,
       Env: env,
-      Labels: setup ? { ...labels, 'io.dockottr.helper': 'true' } : labels,
+      Labels: setup
+        ? { ...labels, 'io.dockottr.helper': 'true' }
+        : input.app === 'vaultwarden'
+          ? { ...labels, [vaultLabel]: new URL(input.domain).origin }
+          : labels,
       Healthcheck: {
         Test: service.probe ? ['CMD', ...service.probe] : undefined,
         Interval: 30e9,
@@ -366,7 +401,7 @@ export async function installApp(api: Engine, input: AppInstall, progress: (step
         Timeout: 10e9,
         Retries: 3,
       },
-      ExposedPorts: publish ? { [internal]: {} } : undefined,
+      ExposedPorts: publish ? Object.fromEntries(ports.map(([key]) => [key, {}])) : undefined,
       HostConfig: {
         NetworkMode: network,
         Binds: service.binds,
@@ -375,12 +410,15 @@ export async function installApp(api: Engine, input: AppInstall, progress: (step
         NanoCpus: service === web && input.cpu ? input.cpu * 1e9 : undefined,
         Memory: service === web && input.memory ? input.memory * 1024 ** 2 : undefined,
         LogConfig: setup ? { Type: 'none' } : undefined,
-        PortBindings: publish
-          ? { [internal]: [{ HostIp: address, HostPort: String(port) }] }
-          : undefined,
+        PortBindings: publish ? Object.fromEntries(ports) : undefined,
       },
     })
-    await ready(api, id, service.name)
+    if (app === 'ddns-updater') {
+      await dnsHelper('probe', id)
+      const current = await api.inspect(id)
+      if (!current.State.Running || current.RestartCount)
+        throw new Problem('DDNS Updater · Start fehlgeschlagen.')
+    } else await ready(api, id, service.name)
     return id
   }
   try {
@@ -389,21 +427,28 @@ export async function installApp(api: Engine, input: AppInstall, progress: (step
       progress('Starte ' + service.name)
       await launch(service)
     }
-    progress('Richte Admin-Konto ein')
-    const setup = await launch(web, true)
-    if (app === 'immich') {
-      const helper = await start(network + '-admin', {
-        Image: web.image,
-        Entrypoint: ['node', '-e', signUp],
-        Env: ['ACCOUNT=' + JSON.stringify({ email: account, password, name: 'Admin' })],
-        Labels: { ...labels, 'io.dockottr.helper': 'true' },
-        HostConfig: { NetworkMode: 'container:' + setup, LogConfig: { Type: 'none' } },
-      })
-      await ready(api, helper, 'Immich-Registrierung', true)
-      await api.discard(helper)
+    if (input.app === 'ddns-updater') {
+      progress('Schreibe DNS-Konfiguration')
+      await dnsHelper('config')
     }
-    await api.stop(setup)
-    await api.discard(setup)
+    const owner = createOwner(input)
+    if (owner || app === 'nextcloud' || app === 'technitium') {
+      progress('Richte Admin-Konto ein')
+      const setup = await launch(web, true)
+      if (owner) {
+        const helper = await start(network + '-admin', {
+          Image: web.image,
+          Entrypoint: owner.entrypoint,
+          Env: ['ACCOUNT=' + JSON.stringify(owner.account)],
+          Labels: { ...labels, 'io.dockottr.helper': 'true' },
+          HostConfig: { NetworkMode: 'container:' + setup, LogConfig: { Type: 'none' } },
+        })
+        await ready(api, helper, storeApps[app].name, true)
+        await api.discard(helper)
+      }
+      await api.stop(setup)
+      await api.discard(setup)
+    }
     progress('Prüfe Weboberfläche')
     await launch(web)
     set('appInstall', null)

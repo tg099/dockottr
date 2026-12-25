@@ -1,0 +1,306 @@
+.metrics {
+  display: grid;
+  grid-template-columns: 1.28fr repeat(3, minmax(0, 1fr));
+  margin-bottom: 22px;
+}
+.metric {
+  position: relative;
+  text-align: left;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 116px;
+  min-width: 0;
+  padding: 15px clamp(16px, 2vw, 32px);
+  justify-content: space-between;
+}
+.metric + .metric::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 20%;
+  height: 60%;
+  border-left: 1px solid var(--line);
+}
+.metric:not(.ocean):hover {
+  background: var(--soft);
+}
+.metric[aria-pressed='true']:not(.ocean) {
+  background: var(--teal);
+  box-shadow: inset 0 -3px var(--accent);
+}
+.metric:focus-visible {
+  outline-offset: -4px;
+}
+.metric-text {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.metric-text strong {
+  font: 800 33px/1.1 Manrope;
+  letter-spacing: -0.04em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.metric .metric-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+}
+.metric .metric-icon svg {
+  width: 21px;
+  height: 21px;
+}
+.ocean {
+  background: linear-gradient(112deg, var(--oceana), var(--oceanb));
+  padding-block: 14px;
+}
+.ocean .metric-text {
+  color: var(--text);
+}
+.ocean small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.ocean .otter {
+  position: absolute;
+  width: 48%;
+  max-width: 128px;
+  bottom: -14%;
+  right: 5%;
+  z-index: -1;
+  transform: rotate(5deg);
+  filter: drop-shadow(0 5px 5px #16564f1c);
+}
+.bubbles {
+  position: absolute;
+  top: 32%;
+  right: 13%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff9;
+  box-shadow:
+    -8px -13px 0 -2px #ffffffd6,
+    -110px 16px 0 2px #ffffff8a,
+    -121px 5px 0 -1px #ffffffa6,
+    -126px 28px 0 -2px #fff;
+  z-index: -2;
+}
+.update-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(152px, 1fr) minmax(125px, 1fr) minmax(105px, 0.8fr) 42px;
+  padding-inline: 24px;
+  gap: 12px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+.headings {
+  background: var(--soft);
+  font-size: 12px;
+  color: var(--muted);
+  padding-block: 11px;
+  font-weight: 580;
+}
+.entry {
+  position: relative;
+}
+.entry:hover {
+  background: var(--soft);
+}
+.entry-details {
+  grid-column: 1/-2;
+  display: grid;
+  grid-template-columns: subgrid;
+  text-align: left;
+  gap: inherit;
+  padding-block: 13px;
+  min-width: 0;
+}
+.entry-details::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.entry-details:focus-visible {
+  outline-offset: -2px;
+}
+.entry .update {
+  position: relative;
+  justify-self: end;
+  width: 40px;
+  height: 40px;
+}
+.entry-arrow {
+  color: var(--muted);
+  justify-self: center;
+  width: 16px;
+  pointer-events: none;
+}
+.entry-details .interval,
+.entry-details .last {
+  font-size: 13px;
+  color: var(--muted);
+}
+.interval {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.interval svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+.entry .badge.green,
+.entry .badge.neutral {
+  background: transparent;
+  padding-inline: 0;
+  color: var(--muted);
+  font-weight: 500;
+}
+.entry .badge.green svg {
+  color: var(--green);
+}
+@media (max-width: 1240px) {
+  .update-row {
+    padding-inline: 17px;
+  }
+}
+@media (max-width: 905px) {
+  .metric .metric-icon {
+    display: none;
+  }
+  .metric:not(.ocean) {
+    justify-content: center;
+  }
+  .metric:not(.ocean) .metric-text {
+    justify-items: center;
+  }
+}
+@media (max-width: 850px) {
+  .update-row {
+    grid-template-columns: minmax(0, 2fr) minmax(150px, 1fr) minmax(125px, 1fr) 44px;
+  }
+  .headings span:nth-child(4),
+  .entry .last {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-bottom: 16px;
+  }
+  .metric {
+    min-height: 66px;
+    padding: 8px 4px;
+  }
+  .metric-text {
+    font-size: 12px;
+    gap: 3px;
+  }
+  .metric-text strong {
+    font-size: 22px;
+    order: -1;
+  }
+  .ocean {
+    grid-column: 1/-1;
+    min-height: 69px;
+    padding-inline: 17px;
+  }
+  .ocean .metric-text {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    font-size: 15px;
+  }
+  .ocean .metric-text strong {
+    font-size: 24px;
+  }
+  .ocean small {
+    font-size: 12px;
+    margin-left: 6px;
+  }
+  .ocean .otter {
+    width: 83px;
+    bottom: -21%;
+    right: 5%;
+  }
+  .ocean .otter.scooter {
+    max-width: 64px;
+  }
+  .inventory .toolbar {
+    padding: 12px 14px;
+    display: block;
+  }
+  .inventory h2 {
+    display: none;
+  }
+  .tools .secondary {
+    padding-inline: 12px;
+  }
+  .headings,
+  .entry .interval,
+  .entry .names small {
+    display: none;
+  }
+  .update-row.entry {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: 8px;
+    padding: 0 12px 0 16px;
+  }
+  .entry-details {
+    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: 3px 12px;
+    padding-block: 13px;
+  }
+  .entry .identity {
+    display: contents;
+  }
+  .identity .symbol {
+    grid-row: 1/-1;
+    align-self: center;
+  }
+  .entry .names {
+    font-size: 14px;
+  }
+  .entry .badge {
+    padding: 0;
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+    gap: 4px;
+    white-space: normal;
+    text-align: left;
+  }
+  .entry .badge svg {
+    width: 13px;
+    height: 13px;
+  }
+  .entry .update {
+    width: 44px;
+    height: 44px;
+  }
+  .update-status {
+    display: flex;
+  }
+}
+@media (max-width: 365px) {
+  .ocean .otter {
+    right: 3%;
+  }
+  .ocean .metric-text {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .tools .secondary span {
+    display: none;
+  }
+}

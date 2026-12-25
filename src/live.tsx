@@ -69,7 +69,13 @@ export function Updated({ data }: { data?: Live }) {
   return data?.time ? (
     <span className="updated">
       <i className={'dot ' + (data.warnings.length ? 'off' : '')} />
-      {tr('Stand')} {clock(data.time)} · {data.interval / 1000} {tr('s Takt')}
+      <span>
+        {tr('Stand')} {clock(data.time)}
+        <span className="cadence">
+          {' '}
+          · {data.interval / 1000} {tr('s Takt')}
+        </span>
+      </span>
     </span>
   ) : null
 }

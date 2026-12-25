@@ -2,6 +2,8 @@ import { tr, locale, language, msg } from './language.ts'
 import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
+  ChevronDown,
+  SlidersHorizontal,
   Play,
   Square,
   RotateCw,
@@ -45,31 +47,20 @@ function signal(state: string) {
 function Health({ row }: { row: Runtime }) {
   const state = row.state === 'running' && row.health ? row.health : row.state
   const bad = ['unhealthy', 'restarting', 'dead'].includes(state) || (state === 'exited' && row.exit)
-  return (
-    <div>
-      <span
-        className={
-          'badge ' + (bad ? 'red' : state === 'healthy' || state === 'running' ? 'green' : 'neutral')
-        }
-      >
-        {signal(state)}
-      </span>
-      <small>
-        {msg(row.error) ||
-          (row.state === 'running' && !row.health
-            ? tr('Ohne Healthcheck')
-            : row.oom
-              ? tr('RAM erschöpft')
-              : row.state === 'exited'
-                ? 'Exit ' + (row.exit ?? '–')
-                : row.restarts !== undefined
-                  ? row.restarts +
-                    ' ' +
-                    (row.restarts === 1 ? (language === 'en' ? 'restart' : 'Neustart') : tr('Neustarts'))
-                  : '')}
-      </small>
-    </div>
-  )
+  const color = bad ? 'red' : state === 'healthy' || state === 'running' ? 'green' : 'neutral'
+  return <span className={'badge ' + color}>{signal(state)}</span>
+}
+
+function healthDetail(row: Runtime) {
+  if (row.error) return msg(row.error)
+  if (row.oom) return tr('RAM erschöpft')
+  if (row.state === 'exited') return 'Exit ' + (row.exit ?? '–')
+  if (row.state === 'running' && !row.health) return tr('Ohne Healthcheck')
+  return row.restarts !== undefined
+    ? row.restarts +
+        ' ' +
+        (row.restarts === 1 ? (language === 'en' ? 'restart' : 'Neustart') : tr('Neustarts'))
+    : ''
 }
 const actionIcons = { start: Play, stop: Square, pause: Pause, unpause: Play, restart: RotateCw }
 function Control({ row }: { row: Runtime }) {
@@ -89,22 +80,14 @@ function Control({ row }: { row: Runtime }) {
     })
   return (
     <div className="runtime-actions">
-      <a
-        className="icon"
-        title={tr('Statistik')}
-        aria-label={tr('Statistik ·') + ' ' + row.name}
-        href={link('statistics', row.name)}
-      >
+      <a className="secondary" href={link('statistics', row.name)}>
         <Activity />
+        {tr('Statistik')}
       </a>
       {admin && (
-        <a
-          className="icon"
-          title={tr('Live-Logs')}
-          aria-label={tr('Live-Logs ·') + ' ' + row.name}
-          href={link('logs', row.name)}
-        >
+        <a className="secondary" href={link('logs', row.name)}>
           <ScrollText />
+          {tr('Live-Logs')}
         </a>
       )}
       {admin &&
@@ -112,15 +95,9 @@ function Control({ row }: { row: Runtime }) {
         allowedActions(row.state).map((a) => {
           const Icon = actionIcons[a]
           return (
-            <button
-              key={a}
-              className="icon"
-              title={tr(operations[a])}
-              aria-label={tr(operations[a]) + ' · ' + row.name}
-              disabled={disabled}
-              onClick={() => confirm(a)}
-            >
+            <button key={a} className={'secondary ' + a} disabled={disabled} onClick={() => confirm(a)}>
               <Icon />
+              {tr(operations[a])}
             </button>
           )
         })}
@@ -147,6 +124,8 @@ export function Containers() {
   const [query, filter] = useState(param()),
     [sort, rank] = useState<Metric | 'name'>('name')
   const [scope, setScope] = useState('')
+  const [expanded, expand] = useState('')
+  const [filtering, setFiltering] = useState(false)
   const lookup = new Map(data.containers.map((c) => [c.id, c]))
   const bad = (r: Runtime) =>
     (r.state === 'running' && r.health === 'unhealthy') ||
@@ -186,7 +165,7 @@ export function Containers() {
       </header>
       <LiveStatus live={live} />
       <section className="panel runtimes">
-        <div className="observability-tools">
+        <div className={'observability-tools' + (filtering ? ' filtering' : '')}>
           <div className="search grow">
             <Search />
             <input
@@ -197,6 +176,16 @@ export function Containers() {
               onChange={(e) => filter(e.target.value)}
             />
           </div>
+          <button
+            className={
+              'secondary runtime-filter ' + (scope || sort !== 'name' || filtering ? 'chosen' : '')
+            }
+            aria-expanded={filtering}
+            onClick={() => setFiltering(!filtering)}
+          >
+            <SlidersHorizontal />
+            Filter
+          </button>
           <select
             value={scope}
             aria-label={tr('Status und Ordner')}
@@ -231,47 +220,71 @@ export function Containers() {
           <span>{tr(metrics[primary][0])}</span>
           <span>{tr(metrics[secondary][0])}</span>
           <span>{tr('Netzwerk')}</span>
-          <span>{tr('Aktionen')}</span>
         </div>
         {rows.map((r, i) => {
           const c = lookup.get(r.id)
+          const selected = expanded === r.id
+          const uptime =
+            r.state === 'running' && r.started
+              ? tr('Seit') + ' ' + duration((live.data?.time || Date.now()) - r.started)
+              : signal(r.state)
           return (
-            <div className="runtime-row" key={r.id}>
-              <a className="runtime-identity" href={link('statistics', r.name)}>
-                {sort !== 'name' && <small>{i + 1}</small>}
-                <ContainerMark container={c ?? { image: r.name }} />
-                <span className="grow">
-                  <strong title={r.name}>{r.name}</strong>
-                  <small title={r.started ? timestamp(r.started) : ''}>
-                    {r.state === 'running' && r.started
-                      ? tr('Seit') + ' ' + duration((live.data?.time || Date.now()) - r.started)
-                      : signal(r.state)}
+            <div key={r.id} className="runtime-entry">
+              <button
+                type="button"
+                className="runtime-row"
+                aria-expanded={selected}
+                onClick={() => expand(selected ? '' : r.id)}
+              >
+                <span className="runtime-identity">
+                  {sort !== 'name' && <small>{i + 1}</small>}
+                  <ContainerMark container={c ?? { image: r.name }} />
+                  <span className="grow">
+                    <strong title={r.name}>{r.name}</strong>
+                    <small title={r.started ? timestamp(r.started) : ''}>{uptime}</small>
+                  </span>
+                </span>
+                <Health row={r} />
+                <span className="rank-value">
+                  <small>{tr(metrics[primary][0])}</small>
+                  {format(primary, r.values[primary])}
+                  <span className="rank-bar">
+                    <i style={{ width: (100 * (r.values[primary] ?? 0)) / max + '%' }} />
+                  </span>
+                </span>
+                <span className="rank-value">
+                  <small>{tr(metrics[secondary][0])}</small>
+                  {format(secondary, r.values[secondary])}
+                </span>
+                <span className="net-rates">
+                  <small>
+                    <ArrowDown />
+                    {format('rx', r.values.rx)}
+                  </small>
+                  <small>
+                    <ArrowUp />
+                    {format('tx', r.values.tx)}
                   </small>
                 </span>
-              </a>
-              <Health row={r} />
-              <div className="rank-value">
-                <small>{tr(metrics[primary][0])}</small>
-                {format(primary, r.values[primary])}
-                <div>
-                  <i style={{ width: (100 * (r.values[primary] ?? 0)) / max + '%' }} />
+                <ChevronDown className="runtime-chevron" />
+              </button>
+              {selected && (
+                <div className="runtime-details">
+                  <strong>{c?.image || r.name}</strong>
+                  <p>{[uptime, healthDetail(r)].filter(Boolean).join(' · ')}</p>
+                  <div className="net-rates">
+                    <small>
+                      <ArrowDown />
+                      {format('rx', r.values.rx)}
+                    </small>
+                    <small>
+                      <ArrowUp />
+                      {format('tx', r.values.tx)}
+                    </small>
+                  </div>
+                  <Control row={r} />
                 </div>
-              </div>
-              <div className="rank-value">
-                <small>{tr(metrics[secondary][0])}</small>
-                {format(secondary, r.values[secondary])}
-              </div>
-              <div className="net-rates">
-                <small>
-                  <ArrowDown />
-                  {format('rx', r.values.rx)}
-                </small>
-                <small>
-                  <ArrowUp />
-                  {format('tx', r.values.tx)}
-                </small>
-              </div>
-              <Control row={r} />
+              )}
             </div>
           )
         })}

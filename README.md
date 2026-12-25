@@ -2,7 +2,7 @@
 
 [Deutsch](README.de.md) · [Installation](#getting-started) · [Store](#store) · [Update rules](#update-rules) · [Unraid](#unraid-and-folderview2) · [License](#license)
 
-DockOttr is a self-hosted dashboard for one Docker host. See which containers are running, how much memory they use and which images have updates. You can install updates individually, schedule checks and get notified when a service fails. The built-in Store sets up Nextcloud and Immich with their databases and caches.
+DockOttr is a self-hosted dashboard for one Docker host. See which containers are running, how much memory they use and which images have updates. You can install updates individually, schedule checks and get notified when a service fails. The built-in Store sets up eight apps, from Nextcloud and Immich to Home Assistant and Technitium DNS Server.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/overview-dark.png">
@@ -60,9 +60,22 @@ docker compose up -d
 
 `SETUP_CIDR` restricts initial setup only. When configured together with `TRUSTED_PROXY`, DockOttr verifies that the request comes from the specified proxy. Use your proxy for ongoing network restrictions.
 
+### Mobile navigation
+
+Tap the menu button at the top left. The menu groups pages under **Workspace**, **Monitoring** and **Administration**, just like the desktop sidebar. Read-only users can access Overview, Containers, Statistics, Networks and History. Tap your initial at the top right to open your profile.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/mobile-dark.png">
+  <img width="280" alt="Update overview on a phone" src="docs/screenshots/en/mobile-light.png">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/menu-dark.png">
+  <img width="280" alt="Mobile menu with three groups of pages" src="docs/screenshots/en/menu-light.png">
+</picture>
+
 ### Language and appearance
 
-The default is **System**. DockOttr uses the first supported language in your browser's preference list and falls back to English. Choose **System**, **Deutsch** or **English** on the sign-in page, near the bottom of the sidebar or under **More** on mobile. Your browser saves this choice independently of the color scheme. Switching languages keeps the time zones of your existing schedules.
+The default is **System**. DockOttr uses the first supported language in your browser's preference list and falls back to English. Choose **System**, **Deutsch** or **English** on the sign-in page or under **Account and preferences** in your profile. On desktop, select your profile at the bottom of the sidebar. Your browser saves this choice independently of the color scheme. Switching languages keeps the time zones of your existing schedules.
 
 ### Private images and credentials
 
@@ -74,24 +87,37 @@ Protect this file and backups of `/data`. DockOttr hashes user passwords with sc
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/store-dark.png">
-  <img alt="Store with Nextcloud and Immich cards, documentation links and setup buttons" src="docs/screenshots/en/store-light.png">
+  <img alt="All eight Store apps with short descriptions and setup buttons" src="docs/screenshots/en/store-light.png">
 </picture>
 
-Sign in as an administrator and open **Store** or **More → Store** on mobile. Choose **Set up**. Nextcloud asks for an admin username and Immich asks for an email address. Use a different password for each app.
+Sign in as an administrator and open **Store** under **Workspace**. Search by app name or by a service it includes. Choose **Set up** to see the settings and a link to the documentation. Use a different password for each account.
 
-| App | Suggested port | Services |
+| App | Web port | Setup and services |
 | --- | --- | --- |
 | [Nextcloud](https://github.com/nextcloud/docker) | 8081 | Nextcloud 35 with Apache, PostgreSQL 17 and Redis 8 |
 | [Immich](https://docs.immich.app/install/docker-compose/) | 2283 | Immich 4, Machine Learning, PostgreSQL 19 with VectorChord and Valkey 9 |
+| [Nginx Proxy Manager](https://nginxproxymanager.com/setup/) | 8181 | Admin email and password, SQLite, certificates, separate ports for HTTP (80) and HTTPS (443) |
+| [Vaultwarden](https://github.com/dani-garcia/vaultwarden/wiki/Enabling-admin-page) | 8082 | HTTPS URL, admin token of at least 12 characters, SQLite, public registration disabled |
+| [Home Assistant Container](https://www.home-assistant.io/installation/linux/) | 8123 | Username and password for the first account. Sign in to finish setup. |
+| [OpenSpeedTest](https://openspeedtest.com/selfhosted-speedtest) | 3000 | Measure the connection between your browser and the Docker host. No account or persistent storage required. |
+| [DDNS Updater](https://github.com/qdm12/ddns-updater#configuration) | 8000 | Provider, credentials, domains, IPv4, IPv6 or both, interval of at least 5 minutes |
+| [Technitium DNS Server](https://technitium.com/dns/) | 5380 | Password for `admin`, server name, up to four optional IPv4 forwarders and DNS on port 53 (TCP and UDP) |
 
-1. Check **Docker host IP**. DockOttr fills in the private IPv4 address when you connect directly. Behind a proxy, enter the Docker host's LAN address. Use `127.0.0.1` for local access and review the [localhost caveat on Docker versions before 28](https://docs.docker.com/engine/network/port-publishing/). DockOttr skips known TCP bindings when suggesting a port. Other processes may still occupy it.
-2. Check **Storage** and available space. Keep the defaults or choose **Detect drives**. [Immich needs at least 6 GB of RAM and two CPU cores](https://docs.immich.app/install/requirements/). Machine learning on AMD64 requires x86-64-v2 support.
-3. Choose **Install**. DockOttr pulls the images, creates a dedicated Docker network, checks the services and creates the admin account before publishing the web port. You can close the tab and return to check progress. Checks, updates and container controls pause during installation.
-4. Choose **Open** to launch the app. The web port serves HTTP. Use a trusted network and put an HTTPS reverse proxy in front of the app for external access. Add the public hostname to Nextcloud's [trusted domains](https://docs.nextcloud.com/server/latest/admin_manual/installation/installation_wizard.html#trusted-domains). The database, cache and machine learning service have no published ports.
+1. Check **Docker host IP**. DockOttr fills in the private IPv4 address when you connect directly. Behind a proxy, enter the Docker host's LAN address. Use `127.0.0.1` for local access and review the [localhost caveat on Docker versions before 28](https://docs.docker.com/engine/network/port-publishing/). DockOttr skips known TCP bindings when suggesting the web port and checks additional ports for Docker conflicts. Other processes can also occupy ports.
+2. For apps with persistent data, check **Storage** and available space. Keep the defaults or choose **Detect drives**. [Immich needs at least 6 GB of RAM and two CPU cores](https://docs.immich.app/install/requirements/). Machine learning on AMD64 requires x86-64-v2 support.
+3. Choose **Install**. DockOttr pulls the images, creates a dedicated Docker network and checks the services. Where applicable, DockOttr creates the first admin account before publishing the ports. You can close the tab and return to check progress. Checks, updates and container controls pause during installation.
+4. Choose **Open** to launch the app. Use local HTTP ports only on a trusted network. Set up an HTTPS reverse proxy for external access. For Vaultwarden, DockOttr opens the configured HTTPS URL. Add the public hostname to Nextcloud's [trusted domains](https://docs.nextcloud.com/server/latest/admin_manual/installation/installation_wizard.html#trusted-domains). The database, cache and machine learning service have no published ports.
+
+### Network services
+
+- **Nginx Proxy Manager and Technitium** need additional ports. If the defaults are in use, choose ports of 1024 or higher. Most DNS clients expect port 53. DockOttr leaves router forwarding and device DNS settings unchanged.
+- **Vaultwarden** requires an HTTPS reverse proxy pointing to its local HTTP address. Visit `/admin` on your HTTPS domain to [invite your first account](https://github.com/dani-garcia/vaultwarden/wiki/Disable-registration-of-new-users). DockOttr passes an Argon2id hash of the admin token to Vaultwarden. Keep the original in a safe place.
+- **Home Assistant** runs on its own Docker network without privileged mode or USB and Bluetooth access. Automatic discovery is limited. Add devices by IP address where the integration supports it.
+- **DDNS Updater** supports Cloudflare, DuckDNS, STRATO, IONOS, Hetzner Cloud, netcup, No-IP, IPv64 and deSEC. Choose one provider and up to 20 domains. Updates can start immediately. Credentials are stored in `config.json` at the selected location. Protect that directory and its backups. IPv6 requires connectivity from the container. Check the first update in the app.
 
 ### Drives and storage
 
-Choose a separate location for files or photos, application data including cache, and PostgreSQL. Each can use a new Docker volume or a folder on the host. This example uses Immich on Unraid with a local pool called `fast`.
+For Nextcloud and Immich, choose separate locations for files or photos, application data including cache, and PostgreSQL. Other apps with persistent data use one location. Each can use a new Docker volume or a folder on the host. This example uses Immich on Unraid with a local pool called `fast`.
 
 | Data | Location | Optional subfolder |
 | --- | --- | --- |
@@ -108,7 +134,7 @@ Choose a separate location for files or photos, application data including cache
 
 Enter a subfolder relative to the selected drive, such as `Family/Photos`. For automatically detected locations, DockOttr checks the path before and after downloading images. Installation stops if the drive is missing or full, or if the path crosses a symbolic link or another mount point.
 
-For folders, DockOttr appends the app name, a new installation ID and the service directory. In the example above, photos go to `/mnt/user/Photos/immich/<id>/library`. The preview uses `…` for the pending ID. After installation, expand **Storage** on the Store card for exact paths and volume names. Existing libraries are never imported or moved.
+For folders, DockOttr appends the app name, a new installation ID and the service directory. In the example above, photos go to `/mnt/user/Photos/immich/<id>/library`. The preview uses `…` for the pending ID. After installation, choose **Details** on the Store card to see the exact paths and volume names under **Storage**. Existing libraries are never imported or moved.
 
 PostgreSQL defaults to a dedicated Docker volume. You can also choose a detected local drive formatted with ext4, XFS, Btrfs or ZFS. Unraid user shares such as `/mnt/user` and network shares are excluded from the database choices.
 
@@ -136,20 +162,20 @@ If an installation fails, check **History**. DockOttr attempts to remove the con
 
 ## Containers and live logs
 
-**Containers** shows status, uptime and Docker health checks. Filter by state, name or Unraid folder, or rank containers by a resource. Select the chart icon to open a container's statistics. The update overview also links to individual containers, logs and statistics.
+**Containers** shows status, uptime and Docker health checks. Filter by state, name or Unraid folder, or rank containers by a resource. Expand a row to view statistics. Administrators can also access live logs and container controls here.
+
+In the **Update overview**, select a row to see the check interval and rule for that container. Select the download icon to review and confirm an available update.
 
 - Administrators can start, stop, restart, pause or resume a container after confirmation. DockOttr checks the ID, name and state again, then records the action with the username. Controls are unavailable during checks, updates and recovery. DockOttr itself, its helpers and Swarm services are excluded. Containers with AutoRemove cannot be stopped or restarted here.
 - **Live logs** polls Docker every second for the last 20 to 1,000 lines. Administrators can choose a stream, search text or pause the display. TTY output uses one stream. Each request is limited to 2 MiB. High output rates may leave gaps. The log driver must support reading. DockOttr does not archive logs. They may contain credentials.
 - **Notifications** can report failed health checks, restart loops, dead containers, nonzero exits, out-of-memory exits and recovery. For each container ID, an ongoing problem triggers one alert during continuous monitoring. These alerts do not trigger recovery actions.
 - **Networks** lists members, IPv4 and IPv6 addresses, drivers and subnets. **Ports** separates internal ports from published host bindings by IP and protocol. The information comes from Docker. DockOttr does not probe the services.
 
-On mobile, the bottom bar opens Overview, Containers, Statistics and Networks. **More** contains the other pages, language, color scheme and account controls. Read-only users can view metrics, networks and history.
-
 ## Metrics history
 
 DockOttr keeps collecting samples while your browser is closed. A cycle starts every second by default. Set `METRICS_SECONDS` to a value from 1 to 60 to adjust it. At most twelve containers are polled concurrently. Slow responses can extend a cycle. On larger hosts, watch Docker Engine load and free space under `/data`.
 
-In **Statistics**, choose one container, the sum of available readings or a device. Select a second source for comparison. **Select time** sets the end of the range. Use the arrows to move by one range and **Live** to return to the present. For one-second detail, select a five-minute window within the last day. Inspect the chart using the pointer, touch or arrow keys.
+In **Statistics**, choose one container, the sum of available readings or a device. On mobile, tap the sliders icon to access comparisons and time controls. Select a second source for comparison. **Select time** sets the end of the range. Use the arrows to move by one range and **Live** to return to the present. For one-second detail, select a five-minute window within the last day. Inspect the chart using the pointer, touch or arrow keys.
 
 | Sample age | Finest stored resolution |
 | --- | --- |
