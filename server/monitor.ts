@@ -7,6 +7,9 @@ import { policies, readFolders } from './folders.ts'
 import { iconUrl } from './icons.ts'
 import { nextCheck } from './schedule.ts'
 import {
+  allowedActions,
+  operations,
+  type Operation,
   resolve,
   withFolders,
   restriction,
@@ -38,9 +41,13 @@ export function message(e: unknown) {
 type Job = { c: Container; automatic: boolean; phase: UpdatePhase }
 export class Monitor {
   private scan = ''
+  private controlling = ''
   private recovery = ''
   private checkedThrough = 0
   private jobs = new Map<string, Job>()
+  updating(name: string) {
+    return !!this.recovery || this.jobs.has(name)
+  }
   get checking() {
     return !!this.scan
   }
@@ -52,6 +59,7 @@ export class Monitor {
   }
   get busy() {
     if (this.recovery) return this.recovery
+    if (this.controlling) return this.controlling
     const active = [...this.jobs.values()].filter((j) => j.phase !== 'queued')
     const waiting = this.jobs.size - active.length
     const status =
@@ -207,10 +215,49 @@ export class Monitor {
     return notice
   }
 
+  async control(id: string, action: Operation, user: string) {
+    const c = this.containers.find((row) => row.id === id)
+    if (
+      !c ||
+      this.busy ||
+      this.offline ||
+      c.self ||
+      journals().some((j) => j.name === c.name || j.id === id)
+    )
+      throw new Problem('Steuerung nicht verfügbar. Laufende Aufträge und Container prüfen.', 409)
+    this.controlling = operations[action] + ' · ' + c.name
+    try {
+      const current = await this.api.inspect(id)
+      const labels = current.Config.Labels
+      if (
+        current.Id !== id ||
+        current.Name !== '/' + c.name ||
+        labels?.['io.dockottr.self'] === 'true' ||
+        labels?.['io.dockottr.helper'] === 'true' ||
+        labels?.['com.docker.swarm.service.name'] ||
+        (current.HostConfig.AutoRemove && (action === 'stop' || action === 'restart')) ||
+        !allowedActions(current.State.Status).includes(action)
+      )
+        throw new Problem('Aktion für diesen Container nicht möglich.', 409)
+      await this.api[action](id)
+      log('info', c.name + ' · ' + operations[action] + ' · ' + user, 'other', c)
+    } catch (e) {
+      log('error', c.name + ' · ' + operations[action] + ' fehlgeschlagen · ' + user, 'other', c)
+      throw e
+    } finally {
+      try {
+        await this.discover()
+      } catch {
+        this.offline = true
+      }
+      this.controlling = ''
+    }
+  }
   // Reserve every name synchronously before starting asynchronous work. A name
   // stays reserved when Docker swaps the container ID during replacement.
   requestUpdates(targets: UpdateTarget[], user: string) {
-    if (this.restarting || this.offline) throw new Problem('Docker ist gerade nicht verfügbar.', 409)
+    if (this.controlling || this.restarting || this.offline)
+      throw new Problem('Docker ist gerade nicht verfügbar.', 409)
     const available = new Map(this.effective().map((c) => [c.id, c]))
     const accepted: Container[] = []
     for (const { id, digest } of targets) {
@@ -319,6 +366,7 @@ export class Monitor {
   }
   async run(mode: 'scheduled' | 'manual', id?: string) {
     if (
+      this.controlling ||
       this.checking ||
       this.restarting ||
       this.containers.some((c) => c.id === id && this.jobs.has(c.name))

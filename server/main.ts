@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import helmet from 'helmet'
 import { z } from 'zod'
 import { auth, admin } from './auth.ts'
+import { Telemetry, telemetryRouter } from './telemetry.ts'
 import { Monitor } from './monitor.ts'
 import { startSchema } from './schedule.ts'
 import { clearHistory, history } from './history.ts'
@@ -38,6 +39,7 @@ const rules = z.object({
     .max(1000),
 })
 const monitor = new Monitor()
+const telemetry = new Telemetry()
 const app = express()
 app.use(
   helmet({
@@ -57,6 +59,7 @@ app.use(
   express.json({ limit: '512kb' }),
   auth,
 )
+app.use('/api', telemetryRouter(telemetry, monitor))
 app.get('/api/icons/:id', (req, res) => {
   const container = monitor.containers.find((c) => c.id === req.params.id)
   const icon = container && readIcon(container.name)
@@ -223,4 +226,14 @@ app.use(handleError)
 app.listen(Number(process.env.PORT || 8080), process.env.HOST || '0.0.0.0', () =>
   console.log('DockOttr bereit.'),
 )
-void monitor.start()
+void monitor.start().then(() => telemetry.start(monitor))
+function shutdown() {
+  telemetry.stopped = true
+  const worker = telemetry.recorder.worker
+  if (!worker) process.exit(0)
+  worker.once('exit', () => process.exit(0))
+  worker.postMessage({ type: 'flush' })
+  setTimeout(() => process.exit(0), 3000).unref()
+}
+process.once('SIGTERM', shutdown)
+process.once('SIGINT', shutdown)

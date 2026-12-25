@@ -220,8 +220,7 @@ code {
 .mobile {
   display: none !important;
 }
-aside,
-.drawer {
+aside {
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--sidebar);
@@ -1021,7 +1020,7 @@ dialog::backdrop {
   background: #071d356e;
   backdrop-filter: blur(3px);
 }
-dialog:not(.drawer) > div {
+dialog > div {
   padding: 24px;
   display: grid;
   gap: 19px;
@@ -1397,19 +1396,6 @@ footer .secondary {
     margin: 0;
     padding: 24px;
   }
-  .drawer {
-    width: min(310px, 90%);
-    margin: 0;
-    max-height: 100dvh;
-    height: 100dvh;
-    border-radius: 0 20px 20px 0;
-  }
-  .drawer .side {
-    padding-inline: 17px;
-  }
-  .drawer .top {
-    padding: 10px 0 0;
-  }
   nav p {
     margin-top: 24px;
   }
@@ -1698,7 +1684,7 @@ footer .secondary {
   .login h1 {
     font-size: 22px;
   }
-  dialog:not(.drawer) > div {
+  dialog > div {
     padding: 17px;
     gap: 15px;
   }

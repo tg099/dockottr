@@ -7,7 +7,11 @@ import {
   History,
   ListFilter,
   LogOut,
-  Menu,
+  Ellipsis,
+  Activity,
+  Boxes,
+  Network,
+  ScrollText,
   X,
   Server,
   KeyRound,
@@ -32,7 +36,10 @@ import { RuleEditor, Rules } from './rules.tsx'
 import { EventContent, HistoryView } from './history.tsx'
 import { Notifications, UserView, UserEditor, ChannelEditor } from './admin.tsx'
 import { Otter } from './otter.tsx'
+import { Containers, Networks, Logs } from './containers.tsx'
+import { Statistics } from './statistics.tsx'
 import './styles.css'
+import './monitoring.css'
 
 function Login({ setup, ready }: { setup: boolean; ready: () => Promise<void> }) {
   return (
@@ -99,6 +106,10 @@ function EditorView({ editor }: { editor: Editor }) {
 }
 const pages = [
   ['overview', 'Übersicht', LayoutDashboard, Overview, false],
+  ['containers', 'Container', Boxes, Containers, false],
+  ['statistics', 'Statistik', Activity, Statistics, false],
+  ['networks', 'Netzwerke', Network, Networks, false],
+  ['logs', 'Live-Logs', ScrollText, Logs, true],
   ['rules', 'Prüfregeln', ListFilter, Rules, true],
   ['history', 'Verlauf', History, HistoryView, false],
   ['notifications', 'Benachrichtigungen', Bell, Notifications, true],
@@ -119,7 +130,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
   const [tileVisible, showTile] = useState(false)
   const admin = user.role === 'admin'
   const visible = pages.filter((p) => admin || !p[4])
-  const current = visible.find((p) => p[0] === page) || visible[0]
+  const current = visible.find((p) => p[0] === page.split('?')[0]) || visible[0]
   const View = current[3]
   const fail = (e: unknown) => tell({ message: errorText(e), error: true })
   const refresh = useCallback(async () => {
@@ -179,6 +190,14 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
     else nav.current?.close()
   }, [drawer])
   useEffect(() => {
+    const desktop = window.matchMedia('(min-width:1081px)')
+    const close = () => {
+      if (desktop.matches) menu(false)
+    }
+    desktop.addEventListener('change', close)
+    return () => desktop.removeEventListener('change', close)
+  }, [])
+  useEffect(() => {
     document.title = current[1] + ' · DockOttr'
   }, [current])
   async function run(path: string, body: unknown, success?: string) {
@@ -219,13 +238,12 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
       </main>
     )
   const available = data.containers.filter((c) => c.status === 'available').length
+  const shortcuts = visible.slice(0, 4)
+  const moreActive = !shortcuts.some(([id]) => id === current[0])
   const side = (
     <div className="side">
       <div className="top">
         <Logo />
-        <button className="icon mobile" onClick={() => menu(false)} aria-label="Menü schließen">
-          <X />
-        </button>
       </div>
       <nav>
         {visible.map(([id, label, Icon]) => (
@@ -292,19 +310,86 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
       <aside>{side}</aside>
       <div className="mobile top">
         <Logo />
-        <button className="icon" onClick={() => menu(true)} aria-label="Menü öffnen">
-          <Menu />
+        <button className="mobile-user" aria-label="Konto und Menü" onClick={() => menu(true)}>
+          <i className={'dot ' + (data.offline || error ? 'off' : '')} />
+          {user.name}
+          <span className="avatar">{user.name[0].toUpperCase()}</span>
         </button>
       </div>
+      <nav className="dock mobile" aria-label="Hauptmenü">
+        {shortcuts.map(([id, label, Icon]) => (
+          <a href={'#' + id} key={id} aria-current={current[0] === id ? 'page' : undefined}>
+            <Icon />
+            <span>{label}</span>
+            {id === 'overview' && available > 0 && <b>{available}</b>}
+          </a>
+        ))}
+        <button
+          onClick={() => menu(true)}
+          aria-expanded={drawer}
+          aria-current={moreActive ? 'page' : undefined}
+        >
+          <Ellipsis />
+          <span>Mehr</span>
+        </button>
+      </nav>
       <dialog
-        className="drawer"
+        aria-label="Weitere Seiten und Konto"
+        className="more-menu"
         ref={nav}
         onCancel={() => menu(false)}
         onClick={(e) => {
           if (e.target === nav.current) menu(false)
         }}
       >
-        {drawer && side}
+        {drawer && (
+          <div>
+            <header>
+              <h2>Mehr</h2>
+              <button className="icon" onClick={() => menu(false)} aria-label="Menü schließen">
+                <X />
+              </button>
+            </header>
+            <nav aria-label="Weitere Seiten">
+              {visible.slice(4).map(([id, label, Icon]) => (
+                <a
+                  href={'#' + id}
+                  key={id}
+                  onClick={() => menu(false)}
+                  aria-current={current[0] === id ? 'page' : undefined}
+                >
+                  <Icon />
+                  {label}
+                </a>
+              ))}
+            </nav>
+            <Theme />
+            <div className="inline">
+              <span className="avatar">{user.name[0].toUpperCase()}</span>
+              <strong className="grow">
+                {user.name}
+                <small>{admin ? 'Administrator' : 'Lesezugriff'}</small>
+              </strong>
+              <button
+                className="icon"
+                aria-label="Passwort ändern"
+                onClick={() => {
+                  menu(false)
+                  open({ kind: 'password' })
+                }}
+              >
+                <KeyRound />
+              </button>
+              <button
+                className="icon"
+                aria-label="Abmelden"
+                onClick={() => api('logout', {}).then(reset).catch(fail)}
+              >
+                <LogOut />
+              </button>
+            </div>
+          </div>
+        )}
       </dialog>
       <main className="workspace">
         <div>
@@ -317,7 +402,7 @@ function Dashboard({ user, reset }: { user: User; reset: () => Promise<void> }) 
           {data.busy && !data.installing && current[0] !== 'overview' && (
             <div className="notice">{data.busy}</div>
           )}
-          <View />
+          <View key={page} />
         </div>
       </main>
       {editor && <EditorView editor={editor} />}

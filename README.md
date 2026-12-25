@@ -2,7 +2,7 @@
 
 <img src="public/otter.webp" width="116" alt="DockOttr mit türkisfarbener Mütze und blauem Container" align="right" />
 
-DockOttr prüft die Images eines Docker-Hosts und zeigt verfügbare Updates auf einer deutschsprachigen Oberfläche für Desktop und Mobilgeräte. Du bestimmst, welche Container automatisch aktualisiert werden dürfen.
+DockOttr überwacht Docker-Container, speichert Messwerte, zeigt Logs und prüft auf verfügbare Image-Updates. Du bestimmst, welche Container automatisch aktualisiert werden dürfen.
 
 ## Erste Schritte
 
@@ -43,6 +43,62 @@ volumes:
 Die optionale Einstellung `SETUP_CIDR` beschränkt ausschließlich die Ersteinrichtung. Ohne diese Einstellung darf jeder erreichbare Client das erste Konto anlegen. Mit `TRUSTED_PROXY` prüft DockOttr auch, ob die Anfrage vom eingestellten Proxy kommt. Verwende für private Installationen nach Möglichkeit auch eine dauerhafte Zugangsbeschränkung am Proxy. Behandle den [Docker-Socket](https://docs.docker.com/engine/security/) als administrativen Zugriff auf den Host.
 
 Für private GHCR-Images lässt sich ein einzelner Docker-Registry-Eintrag als schreibgeschützte JSON-Datei einbinden. Setze `GHCR_AUTH_FILE` auf den Dateipfad im Container. Die Datei enthält nur das Objekt aus `.auths["ghcr.io"]` mit dem Schlüssel `auth`. Nutze einen Zugang mit Leserechten und erneuere die Datei beim Tokenwechsel. Sichere die SQLite-Datenbank und die Datei vertraulich. Passwörter werden mit scrypt gehasht, Dienst-Tokens und Webhooks müssen für die Zustellung aus der Datenbank lesbar sein.
+
+## Container und Live-Logs
+
+Unter **Container** siehst du den aktuellen Zustand, die Laufzeit und den letzten Docker-Healthcheck. Die Liste lässt sich nach Status, Unraid-Ordner, Name oder Ressourcenverbrauch filtern und sortieren. Das Diagrammsymbol öffnet die Statistik des Containers. Die gleichen Verknüpfungen findest du in den Containerdetails der Updateübersicht.
+
+- Administratoren können nach Bestätigung starten, stoppen, neu starten, pausieren und fortsetzen. DockOttr prüft vor der Aktion die ID, den Namen und den Zustand erneut und protokolliert die Aktion mit Benutzername. Während Prüfungen, Updates und Wiederherstellungen ist die Steuerung gesperrt. DockOttr selbst, seine Helfer und Swarm-Dienste sind ausgenommen. Container mit AutoRemove dürfen nicht gestoppt oder neu gestartet werden.
+- Unter **Live-Logs** lesen Administratoren jede Sekunde die letzten 20 bis 1.000 Zeilen direkt von Docker. Wähle den Ausgabekanal, suche nach Text oder halte die Anzeige an. TTY-Container haben einen gemeinsamen Ausgabekanal. Pro Abruf sind 2 MiB möglich. Bei sehr hoher Ausgaberate können zwischen zwei Abrufen Zeilen fehlen. Der Log-Treiber muss das Lesen unterstützen. DockOttr archiviert die Ausgaben nicht. Logs können Zugangsdaten enthalten.
+- Unter **Benachrichtigungen** lassen sich Störungen und die Rückkehr zum gesunden Zustand separat auswählen. DockOttr erkennt fehlgeschlagene Healthchecks, Neustartschleifen, tote Container und Abbrüche mit Fehlercode oder Speichermangel. Eine bestehende Störung wird pro laufender Überwachung und Container-ID einmal gemeldet. Die Überwachung greift nicht selbstständig in den Containerbetrieb ein.
+- **Netzwerke** zeigt verbundene Container, IPv4 und IPv6, Treiber und Subnetze. Der Reiter **Ports** unterscheidet veröffentlichte Portbindungen nach Host-IP und Protokoll von internen Ports. Die Angaben kommen aus der Docker-API. Ob ein Dienst tatsächlich erreichbar ist, prüft diese Ansicht nicht.
+
+Auf Mobilgeräten erreichst du Übersicht, Container, Statistik und Netzwerke über die untere Leiste. **Mehr** enthält die übrigen Seiten, das Farbschema und dein Konto. Benutzer mit Lesezugriff können Statistiken und Netzwerke einsehen.
+
+## Messhistorie
+
+DockOttr misst im Hintergrund auch bei geschlossenem Browser. Standardmäßig beginnt jede Sekunde ein Durchlauf. Mit `METRICS_SECONDS` kannst du den Abstand zwischen 1 und 60 Sekunden einstellen. Maximal zwölf Container werden parallel abgefragt. Langsame Antworten verlängern das Intervall. Auf großen Hosts können die Abfragen die Docker-Engine zusätzlich belasten. Überwache den freien Speicher im Datenverzeichnis.
+
+Unter **Statistik** wählst du einen Container, die Summe verfügbarer Containerwerte oder ein Gerät. Mit der zweiten Auswahl vergleichst du zwei Zeitreihen. **Zeitpunkt auswählen** legt das Ende des Zeitraums fest. Die Pfeile blättern um einen Zeitraum vor und zurück. Mit **Live** kehrst du zur aktuellen Ansicht zurück. Wähle für sekundengenaue Details einen Fünf-Minuten-Ausschnitt der letzten 24 Stunden. Im Diagramm kannst du Messwerte per Maus, Berührung und Pfeiltasten untersuchen.
+
+| Alter | Kleinste gespeicherte Zeitspanne |
+| --- | --- |
+| bis 24 Stunden | 1 Sekunde |
+| bis 7 Tage | 10 Sekunden |
+| bis 30 Tage | 1 Minute |
+| bis 365 Tage | 15 Minuten |
+| bis 730 Tage | 1 Stunde |
+
+Ein separater Worker schreibt die Messungen komprimiert nach `/data/metrics.db` und entfernt alte Blöcke stündlich. Das Archiv verwendet SQLite im WAL-Modus. Sichere es mit einer konsistenten SQLite-Sicherung oder bei gestopptem Container. DockOttr speichert die laufende Minute beim Minutenwechsel und beim regulären Herunterfahren. Bei einem harten Abbruch kann die letzte Minute fehlen. Das Löschen des Ereignisverlaufs lässt die Messhistorie bestehen.
+
+Die Historie folgt dem **Containernamen**, auch über Image-Updates hinweg. Ein später unter demselben Namen angelegter Dienst führt diese Reihe fort. Differenzen kumulativer Zähler werden nur für dieselbe Container-ID gebildet. Bei fehlenden Werten, erkannten Neustarts und großen Messlücken beginnt die Berechnung neu. Summen berücksichtigen nur beobachtete Differenzen. Für längere Ansichten fasst DockOttr Daten zu rund 800 Abschnitten zusammen. Anzahl, Summe, Minimum, Maximum und der Zeitpunkt der Spitze bleiben gespeichert. Die Grenzen können auf das jeweilige Speicherraster fallen.
+
+### Messwerte und Auswertung
+
+- **CPU und Arbeitsspeicher** zeigen die Auslastung je Kern (100 %), Gesamtverbrauch und aktiven RAM abzüglich inaktivem Dateicache, sofern gemeldet. Anonymer Speicher, Cache, Shared Memory und Swap hängen von den verfügbaren Docker-Feldern ab. Einzelwerte können sich überschneiden.
+- **Netzwerk** zeigt Empfang, Versand, Pakete, Fehler und verworfene Pakete der gemeldeten Schnittstellen. Bei Host- oder geteilten Netzwerkstacks ist eine Zuordnung nicht immer möglich. Summen enthalten auch Verkehr zwischen Containern.
+- **Speicherentwicklung** erfasst die beschreibbare Containerschicht alle 15 Minuten. Volumes und Bind-Mounts sind ausgenommen. Lese- und Schreibraten stammen aus den Block-I/O-Zählern. Die Latenz je Container setzt Servicezeit und abgeschlossene Vorgänge in der Docker-API voraus. **Hardware** zeigt separat die mittlere Lese- und Schreibdauer je Linux-Gerät aus [diskstats](https://docs.kernel.org/admin-guide/iostats.html). Über `DISKSTATS_FILE` kannst du einen alternativen schreibgeschützt eingebundenen Pfad wählen.
+- **Laufzeit und Starts** zeigt den Anteil laufender Zustände an den erfassten Stichproben. Pausen zählen als inaktiv. Unbeobachtete Zeiten werden ausgelassen. Die Startdauer reicht vom Docker-Start bis zum ersten erkennbaren erfolgreichen Healthcheck. Ohne Healthcheck bleibt sie offen. Bis zu 100 Starts im gewählten Zeitraum fließen in den Mittelwert ein.
+- **Heatmap** ordnet die stündlichen Mittelwerte der letzten 7 bis 30 Tage vor dem gewählten Endzeitpunkt nach Wochentag und lokaler Uhrzeit. **Analyse** zeigt Lastspitzen, hohe Ausreißer auf Basis von Median und absoluter Medianabweichung sowie die Pearson-Korrelation zeitgleicher Werte. Korrelationen setzen mindestens zehn schwankende Wertepaare voraus.
+- **Prognosen** extrapolieren einen linearen Trend ab 20 Abschnitten über 30 Minuten um ein Viertel der beobachteten Dauer, höchstens einen Tag. Schwache Trends werden ausgeblendet. Ein möglicher Speicherverlust wird bei rund einer Stunde stetigen RAM-Wachstums mit R² über 0,85, mehr als 15 % und mehr als 32 MiB Zunahme markiert. Große Lücken, beobachtete Ausfälle oder erkannte Starts unterbrechen die Auswertung. **Ressourcenempfehlungen** nutzen das 95. Perzentil der Intervallmittel mit 25 % Reserve und berücksichtigen bei RAM zusätzlich die Spitze mit 10 % Reserve. Die Berechnungen sind Hinweise für den gewählten Zeitraum. Sie ändern keine Limits.
+
+### Optionales GPU-Monitoring
+
+Der [GPU-Exporter](deploy/unraid/gpu.py) benötigt Python 3 auf dem Linux-Host. Er liest NVIDIA-Karten über `nvidia-smi` und unterstützte DRM-Geräte mit `gpu_busy_percent` über sysfs. Die Zuordnung zu einzelnen Containern ist für NVIDIA möglich, wenn `pmon` die Prozessdaten liefert und die Docker-ID in der cgroup des Prozesses lesbar ist. Die Auslastung pro Container ist eine Schätzung aus den gemeldeten Prozessen.
+
+1. Lege das Skript auf dem Host ab. Starte es zum Beispiel als Hintergrunddienst über Unraid User Scripts beim Array-Start. Verwende ein eigenes, vom Host verwaltetes Ausgabeverzeichnis außerhalb von `/data`.
+
+   ```sh
+   python3 /boot/config/plugins/dockottr/gpu.py /mnt/user/docker/dockottr/gpu --loop
+   ```
+
+2. Binde den Ausgabeordner schreibgeschützt in DockOttr ein. Der Exporter ersetzt die Datei atomar, binde deshalb den gesamten Ordner ein.
+
+   ```yaml
+   - /mnt/user/docker/dockottr/gpu:/run/dockottr:ro
+   ```
+
+3. Öffne **Statistik → Hardware**. Wähle ein Gerät für Auslastung, VRAM und Temperatur. Ohne unterstützte Messquelle erscheint ein Strich. DockOttr verwirft Berichte, die älter als 30 Sekunden sind. `GPU_FILE` kann einen abweichenden Dateipfad im Container festlegen.
 
 ## Container-Symbole
 

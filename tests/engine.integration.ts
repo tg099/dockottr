@@ -11,7 +11,7 @@ test(
   async (t) => {
     const dir = mkdtempSync(tmpdir() + '/dockottr-engine-')
     process.env.DATA_DIR = dir
-    const { docker } = await import('../server/docker.ts')
+    const { docker, request } = await import('../server/docker.ts')
     const { update, journals } = await import('../server/update.ts')
     const run = (...args: string[]) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
     const name = 'dockottr-test'
@@ -51,6 +51,20 @@ test(
         '600',
       )
       const original = await docker.inspect(id)
+      if (broken) {
+        const { readLogs } = await import('../server/logs.ts')
+        const stats = await request<import('../server/metrics.ts').Stats>(
+          '/containers/' + id + '/stats?stream=false&one-shot=true',
+        )
+        assert.ok(stats.cpu_stats?.cpu_usage)
+        assert.ok(stats.memory_stats)
+        assert.deepEqual(await readLogs(id, false, 50), [])
+        await docker.pause(id)
+        assert.equal((await docker.inspect(id)).State.Status, 'paused')
+        await docker.unpause(id)
+        await docker.restart(id)
+        assert.equal((await docker.inspect(id)).State.Status, 'running')
+      }
       const c = {
         id,
         name,

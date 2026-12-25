@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { Problem } from './store.ts'
 
 type Endpoint = {
+  IPAddress?: string
+  GlobalIPv6Address?: string
   IPAMConfig?: object
   Links?: string[]
   Aliases?: string[]
@@ -31,7 +33,14 @@ export type Inspect = {
   Name: string
   Config: Config
   RestartCount: number
-  State: { Running: boolean; Status: string; Health?: { Status: string } }
+  State: {
+    Running: boolean
+    Status: string
+    StartedAt?: string
+    ExitCode?: number
+    OOMKilled?: boolean
+    Health?: { Status: string; Log?: { Start: string; End: string; ExitCode: number }[] }
+  }
   HostConfig: {
     NetworkMode: string
     AutoRemove: boolean
@@ -46,6 +55,9 @@ export type Inspect = {
 export type Listed = {
   Id: string
   Names: string[]
+  SizeRw?: number
+  Ports?: import('../shared.ts').Port[]
+  NetworkSettings?: { Networks: Record<string, Endpoint> }
   Image: string
   ImageID: string
   State: string
@@ -83,12 +95,13 @@ function dockerError(status: number, body: string) {
   if (status === 404 || /manifest unknown/i.test(body)) return 'Image oder Tag nicht gefunden.'
   return 'Docker-Anfrage fehlgeschlagen (HTTP ' + status + ').'
 }
-function request<T = void>(
+export function request<T = void>(
   path: string,
   method = 'GET',
   body?: unknown,
   image?: string,
   pull = false,
+  timeout?: number,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const req = http.request(
@@ -97,7 +110,7 @@ function request<T = void>(
         path: '/v1.47' + path,
         method,
         headers: { 'Content-Type': 'application/json', ...(image ? registryHeader(image) : {}) },
-        signal: AbortSignal.timeout(pull ? 1800000 : method === 'GET' ? 30000 : 180000),
+        signal: AbortSignal.timeout(timeout ?? (pull ? 1800000 : method === 'GET' ? 30000 : 180000)),
       },
       (res) => {
         let buffer = ''
@@ -172,6 +185,9 @@ export const docker = {
     request<{ Id: string }>('/containers/create?name=' + esc(name), 'POST', config),
   stop: (id: string) => request('/containers/' + esc(id) + '/stop', 'POST'),
   start: (id: string) => request('/containers/' + esc(id) + '/start', 'POST'),
+  restart: (id: string) => request('/containers/' + esc(id) + '/restart', 'POST'),
+  pause: (id: string) => request('/containers/' + esc(id) + '/pause', 'POST'),
+  unpause: (id: string) => request('/containers/' + esc(id) + '/unpause', 'POST'),
   remove: (id: string) => request('/containers/' + esc(id), 'DELETE'),
 }
 

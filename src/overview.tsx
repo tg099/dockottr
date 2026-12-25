@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { Otter } from './otter.tsx'
 import {
+  Activity,
+  ScrollText,
+  Boxes,
   ArrowUpCircle,
   Download,
   LoaderCircle,
@@ -531,6 +534,24 @@ export function Details({ c, update }: { c: Container; update: boolean }) {
           </>
         )}
       </dl>
+      {!update && (
+        <div className="detail-links">
+          <a className="secondary" href={'#containers?name=' + encodeURIComponent(c.name)}>
+            <Boxes />
+            Container
+          </a>
+          <a className="secondary" href={'#statistics?name=' + encodeURIComponent(c.name)}>
+            <Activity />
+            Statistik
+          </a>
+          {admin && (
+            <a className="secondary" href={'#logs?name=' + encodeURIComponent(c.name)}>
+              <ScrollText />
+              Logs
+            </a>
+          )}
+        </div>
+      )}
       {update ? (
         <Form label="Jetzt aktualisieren" submit={() => run('update', { id: c.id, digest: c.digest })}>
           <p className="notice">

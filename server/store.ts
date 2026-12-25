@@ -75,7 +75,7 @@ export const channels = () =>
   get<Channel[]>('channels', []).map((c) => ({
     ...c,
     // Connections saved before event filters received all notifications.
-    events: c.events ?? [...notificationEvents],
+    events: c.events ?? notificationEvents.filter((e) => !e.startsWith('health')),
   }))
 export const users = () => db.prepare('SELECT id,name,role FROM users ORDER BY id').all() as User[]
 export const events = () =>

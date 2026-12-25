@@ -100,9 +100,13 @@ export const notificationEvents = [
   'autoFailed',
   'manualUpdated',
   'manualFailed',
+  'healthFailed',
+  'healthRestored',
 ] as const
 export type NotificationEvent = (typeof notificationEvents)[number]
 export const eventLabels: Record<NotificationEvent, string> = {
+  healthFailed: 'Container gestört',
+  healthRestored: 'Container wieder bereit',
   available: 'Update verfügbar',
   checkFailed: 'Prüfung fehlgeschlagen',
   autoUpdated: 'Automatisch aktualisiert',
@@ -194,4 +198,84 @@ export type Snapshot = {
   offline: boolean
   channels: PublicChannel[]
   users: User[]
+}
+
+export const operations = {
+  start: 'Starten',
+  stop: 'Stoppen',
+  restart: 'Neu starten',
+  pause: 'Pausieren',
+  unpause: 'Fortsetzen',
+} as const
+export type Operation = keyof typeof operations
+export function allowedActions(state: string): Operation[] {
+  if (state === 'running') return ['pause', 'restart', 'stop']
+  if (state === 'paused') return ['unpause']
+  if (state === 'created' || state === 'exited') return ['start']
+  if (state === 'restarting') return ['stop']
+  return []
+}
+export type LogLine = { stream: 'stdout' | 'stderr' | 'tty'; text: string }
+export const metrics = {
+  cpu: ['CPU', '%'],
+  ram: ['RAM aktiv', 'B'],
+  rx: ['Download', 'B/s'],
+  tx: ['Upload', 'B/s'],
+  read: ['Lesen', 'B/s'],
+  write: ['Schreiben', 'B/s'],
+  size: ['Beschreibbare Schicht', 'B'],
+  memory: ['RAM gesamt', 'B'],
+  cache: ['Dateicache', 'B'],
+  anon: ['Anonymer RAM', 'B'],
+  shared: ['Shared Memory', 'B'],
+  swap: ['Swap', 'B'],
+  drops: ['Verworfene Pakete', '/s'],
+  errors: ['Netzwerkfehler', '/s'],
+  packets: ['Pakete', '/s'],
+  latency: ['I/O-Latenz', 'ms'],
+  gpu: ['GPU', '%'],
+  vram: ['Grafikspeicher', 'B'],
+  temp: ['GPU-Temperatur', '°C'],
+  up: ['Laufzeitanteil', '%'],
+  healthy: ['Healthcheck bestanden', '%'],
+} as const
+export type Metric = keyof typeof metrics
+export type Values = Partial<Record<Metric, number>>
+// [sum, observations, minimum, maximum, time of maximum, integrated counter delta]
+export type Stat = [number, number, number, number, number, number]
+export type Bucket = { t: number; values: Partial<Record<Metric, Stat>> }
+export type Sample = { name: string; values: Values; totals?: Values }
+export type Port = { IP?: string; PrivatePort: number; PublicPort?: number; Type: string }
+export type Network = { name: string; driver: string; subnets: string[]; internal: boolean }
+export type Runtime = Sample & {
+  id: string
+  state: string
+  health?: string
+  started?: number
+  restarts?: number
+  exit?: number
+  oom?: boolean
+  mode: string
+  addresses: { name: string; ip: string; v6: string }[]
+  ports: Port[]
+  control: boolean
+  error?: string
+  limit?: number
+  sampled?: number
+}
+export type Live = {
+  time: number
+  interval: number
+  rows: Runtime[]
+  networks: Network[]
+  devices: Sample[]
+  warnings: string[]
+}
+export type StartRecord = { start: number; ready: number }
+export type Series = {
+  from: number
+  until: number
+  step: number
+  points: Bucket[]
+  starts: StartRecord[]
 }

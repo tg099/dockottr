@@ -35,6 +35,14 @@ wait_for_idle() {
   return 1
 }
 wait_for_idle
+# Verify that the archived measurements are available from the packaged worker,
+# with a read-only root filesystem and the same socket permissions as production.
+for i in {1..15}; do
+  if call_api "$api/live" | jq -e --arg name "$name" '.rows | any(.name==$name and (.values.ram | type=="number"))' >/dev/null; then break; fi
+  sleep 1
+done
+call_api "$api/series?name=$name&range=60000" | jq -e '.points | any(.values.ram[1] > 0)' >/dev/null
+call_api "$api/logs/$before?tail=50" | jq -e '.lines | any(.text | contains("DockOttr bereit."))' >/dev/null
 printf 'FROM %s\nLABEL io.dockottr.test="new"\n' "$source_image" | docker build --provenance=false -t "$tag" -
 docker push "$tag"
 call_api -d "{\"id\":\"$before\"}" "$api/check"

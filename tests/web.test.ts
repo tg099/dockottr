@@ -23,6 +23,18 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
     Labels: { 'net.unraid.docker.icon': 'https://example.invalid/never-fetch' },
   }
   const engine = createEngine((req, res) => {
+    if (req.url?.includes('/stats?')) return res.end(JSON.stringify({ memory_stats: { usage: 4567 } }))
+    if (req.url?.includes('/networks')) return res.end('[]')
+    if (req.url?.includes('/' + item.Id + '/json'))
+      return res.end(
+        JSON.stringify({
+          ...item,
+          Name: '/example',
+          Config: { Tty: true },
+          State: { Status: 'running' },
+        }),
+      )
+    if (req.url?.includes('/logs?')) return res.end('test log')
     if (!req.url?.includes('/containers/json?')) res.writeHead(404)
     res.end(JSON.stringify([item]))
   }).listen(socket)
@@ -176,6 +188,21 @@ test('first-admin race, sessions, viewer isolation, settings and channel secrets
   assert.equal((await post('users', { ...viewer, password: tooShort })).status, 400)
   assert.equal((await post('users', viewer)).status, 200)
   const viewerCookie = cookie(await request('login', viewer))
+  for (const endpoint of ['live', 'logs/' + item.Id, 'series?name=example&range=60000'])
+    assert.equal((await request(endpoint)).status, 401)
+  assert.equal((await request('control', { id: item.Id, action: 'stop' }, viewerCookie)).status, 403)
+  assert.equal((await request('logs/' + item.Id, undefined, viewerCookie)).status, 403)
+  assert.equal((await post('control', { id: item.Id, action: 'remove' })).status, 400)
+  assert.equal((await request('logs/' + item.Id + '?tail=9999', undefined, admin)).status, 400)
+  assert.deepEqual(await (await request('logs/' + item.Id, undefined, admin)).json(), {
+    lines: [{ stream: 'tty', text: 'test log' }],
+  })
+  const live = await (await request('live', undefined, viewerCookie)).json()
+  assert.equal(live.rows[0].values.memory, 4567)
+  assert.ok(!JSON.stringify(live).includes('never-fetch'))
+  const series = await (await request('series?name=example&range=60000', undefined, viewerCookie)).json()
+  assert.equal(series.points[0].values.ram[0], 4567)
+  assert.equal((await request('series?name=example&range=-1', undefined, admin)).status, 400)
   assert.equal((await request('history')).status, 401)
   assert.equal((await request('history?filter=installed', undefined, viewerCookie)).status, 200)
   assert.equal((await request('history?filter=invalid', undefined, admin)).status, 400)
