@@ -13,7 +13,7 @@ DockOttr is a self-hosted dashboard for one Docker host. See which containers ar
 
 The `ghcr.io/tg099/dockottr:latest` image targets Linux on AMD64. DockOttr uses Docker Engine API 1.47, serves HTTP on port 8080 inside the container and needs a persistent directory writable by UID 1000 at `/data`.
 
-Use `latest` to follow the latest successful build of `main`. To stay on a specific [release](https://github.com/tg099/dockottr/releases), use its version number without the leading `v`, for example `ghcr.io/tg099/dockottr:0.1.0`.
+Use `:latest` for the current stable [release](https://github.com/tg099/dockottr/releases). To try new builds after each successful branch push, use `ghcr.io/tg099/dockottr:testing`. All branches share this tag. To stay on a specific version, use its version number without the leading `v`, for example `ghcr.io/tg099/dockottr:0.1.0`.
 
 > [!IMPORTANT]
 > Access to the [Docker socket](https://docs.docker.com/engine/security/) gives DockOttr administrative control over your host. Restrict access to people you trust. Without `SETUP_CIDR`, anyone who can reach the interface can create the first administrator account.
@@ -280,7 +280,9 @@ HOST=127.0.0.1 npm start
 
 Open [localhost:8080](http://127.0.0.1:8080). For frontend development run `npm run dev` in a second terminal. Local state lives in `data/`. Without a Docker socket, the server remains accessible and reports the engine as offline.
 
-GitHub Actions tests each branch push, builds the image, runs a smoke test, checks container replacement and rollback, and tests self-updates with a local registry. Successful builds get a `sha-<commit>` tag. After the build succeeds, pushing a tag such as `v0.1.0` publishes that same image under its version number. The tag must match the version in `package.json`. The workflow leaves running installations untouched.
+GitHub Actions tests each branch push, builds the image, runs a smoke test, checks container replacement and rollback, and tests self-updates with a local registry. Successful builds get a `sha-<commit>` tag. If the commit is still at the tip of its branch, the workflow also updates `:testing`.
+
+Pushing a Git tag such as `v0.1.0` publishes the tested image under the matching version number from `package.json`. The image gets `:latest` only when you publish the corresponding release as the latest stable release on GitHub. The workflow leaves running installations untouched.
 
 ## License
 

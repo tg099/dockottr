@@ -3,7 +3,7 @@
 set -euo pipefail
 test "${GITHUB_ACTIONS:-}" = true
 name=dockottr-self-test
-tag=localhost:5000/dockottr:latest
+tag=localhost:5000/dockottr:testing
 source_image="$IMAGE:sha-$GITHUB_SHA"
 temp="$(mktemp -d)"
 cleanup() {
