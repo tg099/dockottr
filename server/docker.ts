@@ -88,15 +88,45 @@ function registryHeader(image: string) {
   const spec = { username: pair.slice(0, cut), password: pair.slice(cut + 1), serveraddress: 'ghcr.io' }
   return { 'X-Registry-Auth': Buffer.from(JSON.stringify(spec)).toString('base64') }
 }
-function dockerError(status: number, body: string) {
+export class TemporaryDockerError extends Problem {
+  limited: boolean
+  retryAfter?: number
+  constructor(message: string, limited: boolean, retryAfter?: string) {
+    super(message, 502)
+    this.limited = limited
+    if (retryAfter) {
+      const ms = /^\d+$/.test(retryAfter)
+        ? Number(retryAfter) * 1000
+        : Date.parse(retryAfter) - Date.now()
+      if (ms > 0) this.retryAfter = ms
+    }
+  }
+}
+
+function dockerError(status: number, body: string, retryAfter?: string) {
   if (/port is already allocated|address already in use|cannot assign requested address/i.test(body))
-    return 'IP-Adresse oder Port nicht verfügbar. Bitte die Bindung auf dem Docker-Host prüfen.'
+    return new Problem(
+      'IP-Adresse oder Port nicht verfügbar. Bitte die Bindung auf dem Docker-Host prüfen.',
+      502,
+    )
+  // Docker can wrap a registry response in an HTTP 500.
+  if (
+    status === 429 ||
+    /toomanyrequests|too many requests|rate limit|(?:status(?: code)?|http)[: ]+429\b/i.test(body)
+  )
+    return new TemporaryDockerError(
+      'Registry-Limit erreicht. Später erneut versuchen.',
+      true,
+      retryAfter,
+    )
   if (status === 401 || status === 403 || /unauthorized|denied|authentication required/i.test(body))
-    return 'Registry verweigert den Zugriff. Zugang prüfen.'
-  if (status === 429 || /toomanyrequests|rate limit/i.test(body))
-    return 'Registry-Limit erreicht. Später erneut versuchen.'
-  if (status === 404 || /manifest unknown/i.test(body)) return 'Image oder Tag nicht gefunden.'
-  return 'Docker-Anfrage fehlgeschlagen (HTTP ' + status + ').'
+    return new Problem('Registry verweigert den Zugriff. Zugang prüfen.', 502)
+  if (status === 404 || /manifest unknown|manifest_unknown/i.test(body))
+    return new Problem('Image oder Tag nicht gefunden.', status === 404 ? 404 : 502)
+  const message = 'Docker-Anfrage fehlgeschlagen (HTTP ' + status + ').'
+  if ([408, 500, 502, 503, 504].includes(status))
+    return new TemporaryDockerError(message, false, retryAfter)
+  return new Problem(message, 502)
 }
 export function request<T = void>(
   path: string,
@@ -125,16 +155,15 @@ export function request<T = void>(
             const lines = buffer.split('\n')
             buffer = lines.pop() || ''
             for (const line of lines)
-              if (/"error(Detail)?"\s*:/.test(line)) reject(new Problem(dockerError(500, line)))
+              if (/"error(Detail)?"\s*:/.test(line)) reject(dockerError(500, line))
           }
           if (buffer.length > 16e6) req.destroy(new Error('Response too large'))
         })
         res.on('end', () => {
           const status = res.statusCode || 500
           if (status >= 300 && status !== 304)
-            return reject(new Problem(dockerError(status, buffer), status === 404 ? 404 : 502))
-          if (pull && /"error(Detail)?"\s*:/.test(buffer))
-            return reject(new Problem(dockerError(500, buffer)))
+            return reject(dockerError(status, buffer, res.headers['retry-after']))
+          if (pull && /"error(Detail)?"\s*:/.test(buffer)) return reject(dockerError(500, buffer))
           try {
             resolve(buffer && !pull ? JSON.parse(buffer) : undefined)
           } catch {

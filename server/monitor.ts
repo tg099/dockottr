@@ -7,6 +7,7 @@ import { update, journals, recover } from './update.ts'
 import { selfUpdate, awaitHandoff } from './self.ts'
 import { policies, readFolders } from './folders.ts'
 import { iconUrl } from './icons.ts'
+import { RegistryChecks } from './registry.ts'
 import { nextCheck } from './schedule.ts'
 import {
   allowedActions,
@@ -153,11 +154,7 @@ export class Monitor {
       }
     })
   }
-  async check(
-    c: Container,
-    registry: Map<string, ReturnType<Engine['distribution']>>,
-    scheduledAt?: number,
-  ) {
+  async check(c: Container, registry = new RegistryChecks(this.api), scheduledAt?: number) {
     const key = c.imageId + ' ' + c.image
     const prev = this.history[c.name]
     let lastNotified = prev?.key === key ? prev.lastNotified : ''
@@ -173,8 +170,7 @@ export class Monitor {
         const digests = (local.RepoDigests || []).map((d) => d.split('@')[1]).filter(Boolean)
         if (!digests.length) throw new Problem('Kein lokaler Registry-Digest vorhanden.')
         result.local = digests[0]
-        if (!registry.has(c.image)) registry.set(c.image, this.api.distribution(c.image))
-        const dist = await registry.get(c.image)!
+        const dist = await registry.get(c.image)
         if (!/^sha256:[a-f0-9]{64}$/.test(dist.Descriptor?.digest))
           throw new Problem('Registry liefert keinen gültigen Digest.')
         if (
@@ -363,7 +359,7 @@ export class Monitor {
     if (!original) throw new Problem('Container nicht mehr vorhanden.')
     // A queued tag may have moved. Never install a different digest from the
     // one approved in the confirmation dialog.
-    const notice = await this.check(original, new Map())
+    const notice = await this.check(original)
     set('checks', this.history)
     if (notice) await notify(notice)
     if (original.status !== 'available' || original.digest !== digest)
@@ -403,7 +399,7 @@ export class Monitor {
     }
     // Other jobs can be between rename and create. Only replace our own row.
     const [refreshed] = await this.readContainers(c.name)
-    if (refreshed && completed) await this.check(refreshed, new Map())
+    if (refreshed && completed) await this.check(refreshed)
     const index = this.containers.findIndex((row) => row.id === c.id)
     if (index >= 0) {
       if (refreshed) this.containers[index] = refreshed
@@ -447,7 +443,7 @@ export class Monitor {
       if (mode === 'scheduled') this.checkedThrough = now
       if (id && !list.length) throw new Problem('Container nicht gefunden.', 404)
       if (!list.length) return
-      const registry = new Map<string, ReturnType<Engine['distribution']>>()
+      const registry = new RegistryChecks(this.api)
       let index = 0,
         finished = 0
       const notices: Notice[] = []

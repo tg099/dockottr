@@ -1,5 +1,8 @@
 import { after, beforeEach, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import timers from 'node:timers/promises'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { defaults, notificationEvents, type Channel } from '../shared.ts'
@@ -236,4 +239,123 @@ test('large scans shorten whole rows without cutting markup or multibyte charact
   const { body } = notification({ ...channel, service: 'ntfy' }, notices)
   assert.ok(Buffer.byteLength(body) <= 4096)
   assert.match(body, /weitere im Verlauf/)
+})
+
+async function registryServer(t: TestContext, responses: [number, string, string?][]) {
+  const calls: string[] = []
+  const delays: number[] = []
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(timers, 'setTimeout', async (ms: number) => {
+    delays.push(ms)
+    now += ms
+  })
+  const server = createServer((req, res) => {
+    calls.push(req.method + ' ' + req.url)
+    const [status, message, retryAfter] = responses.shift() ?? [200, '']
+    if (retryAfter) res.setHeader('Retry-After', retryAfter)
+    res.writeHead(status, { Connection: 'close' })
+    res.end(JSON.stringify(status === 200 ? { Descriptor: { digest: old } } : { message }))
+  })
+  server.listen(process.env.DOCKER_SOCKET)
+  await once(server, 'listening')
+  t.after(async () => {
+    server.close()
+    await once(server, 'close')
+  })
+  return { calls, delays }
+}
+
+test('a Docker 500 and a wrapped registry limit recover without alerts, once per shared image', async (t) => {
+  const { received } = capture(t)
+  const { calls, delays } = await registryServer(t, [
+    [500, 'upstream error'],
+    [500, '429 Too Many Requests'],
+  ])
+  const monitor = new Monitor({
+    ...docker,
+    image,
+    list: async () => [container, { ...container, Id: 'b'.repeat(64), Names: ['/copy'] }],
+  })
+  const previous = events()[0]?.id ?? 0
+  await monitor.run('manual')
+  assert.deepEqual(delays, [5000, 60000])
+  assert.deepEqual(calls, Array(3).fill('GET /v1.47/distribution/example/web/json'))
+  assert.deepEqual(
+    monitor.containers.map((c) => c.status),
+    ['current', 'current'],
+  )
+  assert.deepEqual(received, {})
+  assert.equal(
+    events().some((e) => e.id > previous && e.kind === 'checkFailed'),
+    false,
+  )
+})
+
+test('persistent throttling respects Retry-After and sends a single warning across checks', async (t) => {
+  const { received } = capture(t)
+  const { calls, delays } = await registryServer(t, [
+    [429, '', '12'],
+    [429, ''],
+    [500, 'TOOMANYREQUESTS', '300'],
+  ])
+  const monitor = new Monitor({ ...docker, image, list: async () => [container] })
+  await monitor.run('manual')
+  await monitor.run('manual')
+  assert.equal(calls.length, 3)
+  assert.deepEqual(delays, [12000])
+  assert.equal(monitor.containers[0].status, 'error')
+  assert.deepEqual(received.checkFailed, [
+    'web · example/web\nRegistry-Limit erreicht. Später erneut versuchen.',
+  ])
+})
+
+test('server errors exhaust retries, while access, tag and pull failures are final', async (t) => {
+  const { received } = capture(t)
+  const { calls, delays } = await registryServer(t, [
+    [503, ''],
+    [502, ''],
+    [500, ''],
+    [500, 'unauthorized'],
+    [500, 'manifest unknown'],
+    [500, ''],
+  ])
+  const monitor = new Monitor({ ...docker, image, list: async () => [container] })
+  for (let i = 0; i < 3; i++) await monitor.run('manual')
+  await assert.rejects(docker.pull(container.Image), /HTTP 500/)
+  assert.equal(calls.length, 6)
+  assert.deepEqual(delays, [5000, 15000])
+  assert.deepEqual(
+    received.checkFailed.map((body) => body.split('\n')[1]),
+    [
+      'Docker-Anfrage fehlgeschlagen (HTTP 500).',
+      'Registry verweigert den Zugriff. Zugang prüfen.',
+      'Image oder Tag nicht gefunden.',
+    ],
+  )
+})
+
+test('throttling pauses only the affected registry and only for this scan', async (t) => {
+  const { RegistryChecks } = await import('../server/registry.ts')
+  const { TemporaryDockerError } = await import('../server/docker.ts')
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const calls: string[] = []
+  const checks = new RegistryChecks({
+    ...docker,
+    distribution: async (name) => {
+      calls.push(name)
+      if (calls.length === 1) throw new TemporaryDockerError('limit', true)
+      return { Descriptor: { digest: old } }
+    },
+  })
+  const first = checks.get('ghcr.io/a/web')
+  await new Promise((resolve) => setImmediate(resolve))
+  const second = checks.get('ghcr.io/a/db')
+  await checks.get('lscr.io/b/web')
+  t.mock.timers.tick(59999)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(calls, ['ghcr.io/a/web', 'lscr.io/b/web'])
+  t.mock.timers.tick(1)
+  await Promise.all([first, second])
+  assert.deepEqual(calls.slice(2).sort(), ['ghcr.io/a/db', 'ghcr.io/a/web'])
 })

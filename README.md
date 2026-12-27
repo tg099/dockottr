@@ -264,6 +264,8 @@ Open **Update rules** and edit the **Default interval** with the pencil icon. Fo
 
 **Check now** compares local registry digests with the configured tag. A different digest indicates a different build. DockOttr keeps the tag and marks images pinned by digest as pinned.
 
+For temporary server errors, DockOttr retries the digest lookup after 5 and 15 seconds. A rate limit pauses lookups for the affected registry once per scan for 60 seconds. A `Retry-After` delay returned by Docker takes precedence. Retries have a 90-second window starting at the first temporary error. DockOttr only reports a failure if the check still fails.
+
 **Update all** previews all eligible updates, including containers hidden by filters. It skips running and queued jobs. Up to three containers can update concurrently, each with a separate recovery record. DockOttr updates itself last, on its own.
 
 Only scheduled checks with automatic installation explicitly enabled can trigger automatic updates. If an update fails, DockOttr suppresses further automatic attempts for the same digest until manual intervention or a new image.
