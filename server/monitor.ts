@@ -446,13 +446,13 @@ export class Monitor {
       const registry = new RegistryChecks(this.api)
       let index = 0,
         finished = 0
-      const notices: Notice[] = []
+      const notices = new Map<string, Notice>()
       this.scan = 'Prüfe 0 von ' + list.length
       const worker = async () => {
         while (index < list.length) {
           const c = list[index++]
           const notice = await this.check(c, registry, mode === 'scheduled' ? now : undefined)
-          if (notice) notices.push(notice)
+          if (notice) notices.set(c.name, notice)
           this.scan = 'Prüfe ' + ++finished + ' von ' + list.length
         }
       }
@@ -475,7 +475,6 @@ export class Monitor {
         'checked',
         single,
       )
-      if (notices.length) await notify(notices)
       if (mode === 'scheduled') {
         const config = policies(this.containers)
         const pending = journals()
@@ -489,9 +488,12 @@ export class Monitor {
             autoStillAllowed(config, c)
           ) {
             this.jobs.set(c.name, { c: { ...c }, automatic: true, phase: 'queued' })
+            // The automatic job reports its own outcome. Keep the digest marked as seen.
+            notices.delete(c.name)
           }
         }
       }
+      if (notices.size) await notify([...notices.values()])
     } finally {
       this.scan = ''
       this.pump()

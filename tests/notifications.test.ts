@@ -93,11 +93,8 @@ test('mixed scans are filtered per channel before batching and repeated scans st
   assert.equal(events().find((e) => e.kind === 'checkFailed')?.containerName, 'db')
 })
 
-test('automatic and manual installations send separate success and failure events', async (t) => {
-  const { received, titles } = capture(t)
-  set('settings', { ...defaults, defaults: { minutes: 15, auto: true }, runningOnly: false })
-  let fails = true
-  const monitor = new Monitor({
+function updateMonitor(pull: () => Promise<void>) {
+  return new Monitor({
     ...docker,
     list: async () => [container],
     distribution: async () => ({ Descriptor: { digest: fresh } }),
@@ -113,12 +110,55 @@ test('automatic and manual installations send separate success and failure event
       Mounts: [],
       NetworkSettings: { Networks: {} },
     }),
-    pull: async () => {
-      if (fails) throw Error()
-    },
+    pull,
     rename: async () => {},
     create: async () => ({ Id: 'new' }),
     remove: async () => {},
+  })
+}
+
+test('scheduled scans announce only unqueued updates alongside automatic results', async (t) => {
+  const { received } = capture(t)
+  set('settings', {
+    ...defaults,
+    runningOnly: false,
+    rules: [{ id: 'web', kind: 'container', name: 'web', members: [], minutes: 15, auto: true }],
+  })
+  const monitor = updateMonitor(async () => {})
+  monitor.api.list = async () => [
+    container,
+    { ...container, Id: 'b'.repeat(64), Names: ['/db'], Image: 'example/db' },
+  ]
+  await monitor.run('scheduled')
+  await t.waitFor(() => assert.equal(monitor.installing, false))
+  assert.deepEqual(received, {
+    available: ['db · example/db'],
+    autoUpdated: ['web · example/web'],
+    legacy: ['db · example/db', 'web · example/web'],
+  })
+})
+
+test('a failed automatic update sends only the failure, even after another check', async (t) => {
+  const { received } = capture(t)
+  set('settings', { ...defaults, defaults: { minutes: 15, auto: true }, runningOnly: false })
+  const monitor = updateMonitor(async () => {
+    throw Error()
+  })
+  await monitor.run('scheduled')
+  await t.waitFor(() => assert.equal(monitor.installing, false))
+  monitor.history.web.time = 0
+  await monitor.run('scheduled')
+  assert.equal(received.available, undefined)
+  assert.equal(received.autoFailed.length, 1)
+  assert.deepEqual(received.legacy, received.autoFailed)
+})
+
+test('automatic and manual installations send separate success and failure events', async (t) => {
+  const { received, titles } = capture(t)
+  set('settings', { ...defaults, defaults: { minutes: 15, auto: true }, runningOnly: false })
+  let fails = true
+  const monitor = updateMonitor(async () => {
+    if (fails) throw Error()
   })
   await monitor.run('manual')
   assert.equal(events()[0].containerName, 'web')

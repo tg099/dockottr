@@ -269,6 +269,8 @@ Unter **Prüfregeln** kannst du das **Standardintervall** über den Stift bearbe
 
 Wähle beim Verbinden oder später über den Stift unter **Benachrichtigungen** aus, welche Ereignisse du je Verbindung erhalten möchtest. Neue Updates und Prüffehler lassen sich einzeln wählen. Für automatische und manuelle Updates gibt es jeweils getrennte Schalter für Erfolg und Fehler. Selbstupdates zählen je nach Auslöser zu einer dieser beiden Gruppen.
 
+Wenn DockOttr ein Update bei einer geplanten Prüfung zur automatischen Installation vormerkt, erhältst du nur die Erfolgs- oder Fehlermeldung. Für andere neu gefundene Updates erhältst du weiterhin **Update verfügbar**. Die Auswahl der Ereignisse pro Verbindung gilt in beiden Fällen.
+
 Unter **Sprache der Nachrichten** wählst du Deutsch oder Englisch für die jeweilige Verbindung. Neue Verbindungen übernehmen die aktuelle Sprache der Oberfläche als Vorauswahl. Bestehende Verbindungen bleiben auf Deutsch, bis du sie umstellst. Ein späterer Wechsel der Oberfläche hat keinen Einfluss auf die Zustellung.
 
 Bei Sammelmeldungen berücksichtigt DockOttr die Auswahl jeder Verbindung. Ohne ausgewählte Ereignisse kannst du weiterhin über den Papierflieger eine Testnachricht senden. Gespeicherte Zugangsdaten bleiben beim Ändern der Auswahl erhalten.

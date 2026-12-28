@@ -283,6 +283,8 @@ Manage other Compose services, Swarm services and containers with shared network
 
 Connect Discord, ntfy, Gotify or Telegram under **Notifications**. Choose events when creating a connection or edit them later with the pencil icon. Updates available, check failures, health failures and recovery have separate switches. Automatic and manual installations each have success and failure switches. Self-updates follow the trigger that started them.
 
+When a scheduled check queues an update for automatic installation, you receive only the success or failure notification. Other newly detected updates still trigger **Update available**. Your event selections apply to both cases.
+
 Choose English or German under **Message language**. New connections initially use the current interface language. Existing connections stay in German until edited. Changing your interface language later does not affect delivery.
 
 Use the paper plane icon to send a test, even when no events are selected. Changing events or language keeps saved credentials. DockOttr groups results per check and connection, lists failures first and includes the container, image and error details. For long lists, see **History** for the remaining entries. Container icons stay local.
